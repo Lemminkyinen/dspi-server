@@ -1,0 +1,10 @@
+[package]
+name = "dspi-server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["json", "http2", "macros"] }
+rusb = "0.9.4"
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.52.3", features = ["full"] }
