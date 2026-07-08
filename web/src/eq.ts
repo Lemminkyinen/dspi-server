@@ -1,0 +1,497 @@
+/// <reference lib="dom" />
+
+import { FilterPacket, FilterType, getEqBand, setEqBand } from "./api.ts";
+
+let globalPreamp = 0;
+let channelPreamp = 0;
+
+declare const Plotly: {
+  newPlot: (
+    el: HTMLElement,
+    data: unknown[],
+    layout?: unknown,
+    config?: unknown,
+  ) => Promise<void>;
+  react: (
+    el: HTMLElement,
+    data: unknown[],
+    layout?: unknown,
+    config?: unknown,
+  ) => Promise<void>;
+};
+
+type EqUiHandle = {
+  setSampleRate: (sampleRate: number) => void;
+  setGlobalPreamp: (gainDb: number) => void;
+  setChannelPreamp: (gainDb: number) => void;
+  refresh: () => Promise<void>;
+};
+
+const EQ_CHANNEL_IDS = [0, 1];
+const EQ_BANDS = Array.from({ length: 10 }, (_, i) => i);
+
+const FILTER_TYPES: ReadonlyArray<{ value: FilterType; label: string }> = [
+  { value: "Flat", label: "Flat" },
+  { value: "Peak", label: "Peak" },
+  { value: "LowShelf", label: "Low shelf" },
+  { value: "HighShelf", label: "High shelf" },
+  { value: "LowPass", label: "Low-pass" },
+  { value: "HighPass", label: "High-pass" },
+];
+
+type Coeffs = {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+};
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function cssVar(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name)
+    .trim();
+}
+
+function defaultPacket(channel: number, band: number): FilterPacket {
+  return {
+    channel,
+    band,
+    filter_type: "Flat",
+    reserved: 0,
+    freq: 1000,
+    q: 0.707,
+    gain_db: 0,
+  };
+}
+
+function logSpace(min: number, max: number, points: number): number[] {
+  const start = Math.log10(min);
+  const end = Math.log10(max);
+  return Array.from({ length: points }, (_, i) => {
+    const t = i / (points - 1);
+    return 10 ** (start + (end - start) * t);
+  });
+}
+
+function normalize(
+  b0: number,
+  b1: number,
+  b2: number,
+  a0: number,
+  a1: number,
+  a2: number,
+): Coeffs {
+  return {
+    b0: b0 / a0,
+    b1: b1 / a0,
+    b2: b2 / a0,
+    a1: a1 / a0,
+    a2: a2 / a0,
+  };
+}
+
+function biquadCoeffs(packet: FilterPacket, fs: number): Coeffs | null {
+  const type = packet.filter_type;
+  const f0 = clamp(packet.freq || 1000, 20, fs / 2 - 1);
+  const q = clamp(packet.q || 0.707, 0.1, 20);
+  const gain = clamp(packet.gain_db || 0, -24, 24);
+
+  if (type === "Flat") return null;
+
+  const A = 10 ** (gain / 40);
+  const w0 = (2 * Math.PI * f0) / fs;
+  const cosw0 = Math.cos(w0);
+  const sinw0 = Math.sin(w0);
+  const alpha = sinw0 / (2 * q);
+
+  if (type === "Peak") {
+    return normalize(
+      1 + alpha * A,
+      -2 * cosw0,
+      1 - alpha * A,
+      1 + alpha / A,
+      -2 * cosw0,
+      1 - alpha / A,
+    );
+  }
+
+  if (type === "LowPass") {
+    return normalize(
+      (1 - cosw0) / 2,
+      1 - cosw0,
+      (1 - cosw0) / 2,
+      1 + alpha,
+      -2 * cosw0,
+      1 - alpha,
+    );
+  }
+
+  if (type === "HighPass") {
+    return normalize(
+      (1 + cosw0) / 2,
+      -(1 + cosw0),
+      (1 + cosw0) / 2,
+      1 + alpha,
+      -2 * cosw0,
+      1 - alpha,
+    );
+  }
+
+  const S = clamp(q, 0.1, 2.0);
+  const alphaShelf = (sinw0 / 2) *
+    Math.sqrt((A + 1 / A) * (1 / S - 1) + 2);
+
+  if (type === "LowShelf") {
+    return normalize(
+      A * ((A + 1) - (A - 1) * cosw0 + 2 * Math.sqrt(A) * alphaShelf),
+      2 * A * ((A - 1) - (A + 1) * cosw0),
+      A * ((A + 1) - (A - 1) * cosw0 - 2 * Math.sqrt(A) * alphaShelf),
+      (A + 1) + (A - 1) * cosw0 + 2 * Math.sqrt(A) * alphaShelf,
+      -2 * ((A - 1) + (A + 1) * cosw0),
+      (A + 1) + (A - 1) * cosw0 - 2 * Math.sqrt(A) * alphaShelf,
+    );
+  }
+
+  if (type === "HighShelf") {
+    return normalize(
+      A * ((A + 1) + (A - 1) * cosw0 + 2 * Math.sqrt(A) * alphaShelf),
+      -2 * A * ((A - 1) + (A + 1) * cosw0),
+      A * ((A + 1) + (A - 1) * cosw0 - 2 * Math.sqrt(A) * alphaShelf),
+      (A + 1) - (A - 1) * cosw0 + 2 * Math.sqrt(A) * alphaShelf,
+      2 * ((A - 1) - (A + 1) * cosw0),
+      (A + 1) - (A - 1) * cosw0 - 2 * Math.sqrt(A) * alphaShelf,
+    );
+  }
+
+  return null;
+}
+
+function biquadMagnitudeDb(
+  packet: FilterPacket,
+  f: number,
+  fs: number,
+): number {
+  const coeffs = biquadCoeffs(packet, fs);
+  if (!coeffs) return 0;
+
+  const w = (2 * Math.PI * f) / fs;
+  const cw = Math.cos(w);
+  const sw = Math.sin(w);
+  const c2w = Math.cos(2 * w);
+  const s2w = Math.sin(2 * w);
+
+  const nr = coeffs.b0 + coeffs.b1 * cw + coeffs.b2 * c2w;
+  const ni = -(coeffs.b1 * sw + coeffs.b2 * s2w);
+
+  const dr = 1 + coeffs.a1 * cw + coeffs.a2 * c2w;
+  const di = -(coeffs.a1 * sw + coeffs.a2 * s2w);
+
+  const num = nr * nr + ni * ni;
+  const den = dr * dr + di * di;
+  const mag = Math.sqrt(num / den);
+
+  return 20 * Math.log10(Math.max(mag, 1e-9));
+}
+
+export function mountEqEditor(): EqUiHandle {
+  const channelSelect = document.querySelector(
+    "#eq-channel",
+  ) as HTMLSelectElement;
+  const statusEl = document.querySelector("#eq-status") as HTMLElement;
+  const messageEl = document.querySelector("#eq-message") as HTMLElement;
+  const rowsEl = document.querySelector("#eq-rows") as HTMLElement;
+  const chartEl = document.querySelector("#eq-chart") as HTMLElement;
+
+  let currentChannel = EQ_CHANNEL_IDS[0];
+  let sampleRate = 48000;
+  let globalPreamp = 0;
+  let channelPreamp = 0;
+  let packets: FilterPacket[] = EQ_BANDS.map((band) =>
+    defaultPacket(currentChannel, band)
+  );
+  let chartReady = false;
+
+  function setStatus(
+    text: string,
+    state: "neutral" | "success" | "danger" = "neutral",
+  ) {
+    statusEl.textContent = text;
+    statusEl.className = "pill";
+    if (state === "success") statusEl.classList.add("pill-success");
+    if (state === "danger") statusEl.classList.add("pill-danger");
+  }
+
+  function setMessage(text: string, isError = false) {
+    messageEl.textContent = text;
+    messageEl.style.color = isError ? "var(--danger)" : "var(--text-muted)";
+  }
+
+  function createTypeOptions(selected: FilterType) {
+    return FILTER_TYPES.map((type) => {
+      const isSelected = type.value === selected ? "selected" : "";
+      return `<option value="${type.value}" ${isSelected}>${type.label}</option>`;
+    }).join("");
+  }
+
+  function readRow(row: HTMLElement): FilterPacket {
+    const band = Number(row.dataset.band);
+    const freq = Number(
+      (row.querySelector('[data-role="freq"]') as HTMLInputElement).value,
+    );
+    const q = Number(
+      (row.querySelector('[data-role="q"]') as HTMLInputElement).value,
+    );
+    const gain_db = Number(
+      (row.querySelector('[data-role="gain"]') as HTMLInputElement).value,
+    );
+    const filter_type =
+      (row.querySelector('[data-role="type"]') as HTMLSelectElement)
+        .value as FilterType;
+
+    return {
+      channel: currentChannel,
+      band,
+      filter_type,
+      reserved: 0,
+      freq,
+      q,
+      gain_db,
+    };
+  }
+
+  function updatePacketFromRow(row: HTMLElement) {
+    const packet = readRow(row);
+    packets[packet.band] = packet;
+    void renderChart();
+  }
+
+  function renderRows() {
+    rowsEl.innerHTML = "";
+
+    packets.forEach((packet, bandIndex) => {
+      const row = document.createElement("div");
+      row.className = "eq-table-row";
+      row.dataset.band = String(bandIndex);
+
+      row.innerHTML = `
+        <div class="eq-band-name">Band ${bandIndex + 1}</div>
+        <div class="eq-cell">
+          <input data-role="freq" type="number" min="20" max="22000" step="1" value="${packet.freq}" />
+        </div>
+        <div class="eq-cell">
+          <select data-role="type" class="eq-type-select">${
+        createTypeOptions(packet.filter_type)
+      }</select>
+        </div>
+        <div class="eq-cell">
+          <input data-role="gain" type="number" min="-24" max="24" step="0.1" value="${packet.gain_db}" />
+        </div>
+        <div class="eq-cell">
+          <input data-role="q" type="number" min="0.1" max="20" step="0.01" value="${packet.q}" />
+        </div>
+        <div class="eq-cell">
+          <button data-role="save" class="btn btn-primary eq-save-btn" type="button">Save</button>
+        </div>
+      `;
+
+      const freqEl = row.querySelector(
+        '[data-role="freq"]',
+      ) as HTMLInputElement;
+      const typeEl = row.querySelector(
+        '[data-role="type"]',
+      ) as HTMLSelectElement;
+      const gainEl = row.querySelector(
+        '[data-role="gain"]',
+      ) as HTMLInputElement;
+      const qEl = row.querySelector('[data-role="q"]') as HTMLInputElement;
+      const saveEl = row.querySelector(
+        '[data-role="save"]',
+      ) as HTMLButtonElement;
+
+      [freqEl, typeEl, gainEl, qEl].forEach((el) => {
+        el.addEventListener("input", () => updatePacketFromRow(row));
+      });
+
+      saveEl.addEventListener("click", async () => {
+        try {
+          const packet = readRow(row);
+          await setEqBand(packet);
+          packets[packet.band] = packet;
+          setStatus("EQ saved", "success");
+          setMessage(
+            `Saved band ${packet.band + 1} on channel ${packet.channel}.`,
+          );
+          await renderChart();
+        } catch (err) {
+          const text = err instanceof Error ? err.message : String(err);
+          setStatus("Save failed", "danger");
+          setMessage(text, true);
+        }
+      });
+
+      rowsEl.appendChild(row);
+    });
+  }
+
+  async function renderChart() {
+    const freqs = logSpace(20, Math.min(sampleRate / 2, 22000), 320);
+
+    const eqOnly = freqs.map((f) =>
+      packets.reduce(
+        (acc, packet) => acc + biquadMagnitudeDb(packet, f, sampleRate),
+        0,
+      )
+    );
+
+    const withPreamp = eqOnly.map((v) => v + globalPreamp + channelPreamp);
+
+    const dark =
+      document.documentElement.getAttribute("data-theme") !== "light";
+
+    const data = [
+      {
+        type: "scatter",
+        mode: "lines",
+        name: "EQ",
+        x: freqs,
+        y: eqOnly,
+        line: {
+          color: dark ? "#8dcfd0" : cssVar("--primary"),
+          width: 2.5,
+        },
+        hovertemplate: "%{x:.0f} Hz · %{y:.2f} dB<extra>EQ</extra>",
+      },
+      {
+        type: "scatter",
+        mode: "lines",
+        name: "EQ + Preamps",
+        x: freqs,
+        y: withPreamp,
+        line: {
+          color: dark ? "#f2c078" : "#b06c11",
+          width: 3,
+        },
+        hovertemplate: "%{x:.0f} Hz · %{y:.2f} dB<extra>Total</extra>",
+      },
+    ];
+
+    const layout = {
+      margin: { l: 52, r: 18, t: 16, b: 44 },
+      paper_bgcolor: cssVar("--surface"),
+      plot_bgcolor: cssVar("--surface-2"),
+      font: {
+        color: cssVar("--text"),
+        family: "Inter, sans-serif",
+      },
+      legend: {
+        orientation: "h",
+        y: 1.08,
+        x: 0,
+      },
+      xaxis: {
+        type: "log",
+        title: "Frequency (Hz)",
+        gridcolor: cssVar("--border"),
+        tickvals: [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000],
+      },
+      yaxis: {
+        title: "Magnitude (dB)",
+        gridcolor: cssVar("--border"),
+        zerolinecolor: cssVar("--border"),
+        range: [-24, 24],
+      },
+    };
+
+    const config = {
+      responsive: true,
+      displayModeBar: false,
+    };
+
+    if (!chartReady) {
+      await Plotly.newPlot(chartEl, data, layout, config);
+      chartReady = true;
+    } else {
+      await Plotly.react(chartEl, data, layout, config);
+    }
+  }
+
+  async function loadBand(
+    channel: number,
+    band: number,
+  ): Promise<FilterPacket> {
+    try {
+      const loaded = await getEqBand(channel, band);
+      return {
+        ...loaded,
+        channel,
+        band,
+      };
+    } catch {
+      return defaultPacket(channel, band);
+    }
+  }
+
+  async function loadChannel(channel: number) {
+    setStatus("Loading EQ…");
+    setMessage("Loading channel bands…");
+
+    packets = await Promise.all(
+      EQ_BANDS.map((band) => loadBand(channel, band)),
+    );
+
+    renderRows();
+    await renderChart();
+
+    setStatus("EQ ready", "success");
+    setMessage(`Loaded channel ${channel}.`);
+  }
+
+  EQ_CHANNEL_IDS.forEach((channel) => {
+    const option = document.createElement("option");
+    option.value = String(channel);
+    option.textContent = `Channel ${channel}`;
+    channelSelect.appendChild(option);
+  });
+
+  channelSelect.value = String(currentChannel);
+
+  channelSelect.addEventListener("change", async () => {
+    currentChannel = Number(channelSelect.value);
+    await loadChannel(currentChannel);
+  });
+
+  window.addEventListener("themechange", () => {
+    void renderChart();
+  });
+
+  renderRows();
+  void renderChart();
+
+  return {
+    setSampleRate(nextSampleRate: number) {
+      if (Number.isFinite(nextSampleRate) && nextSampleRate > 1000) {
+        sampleRate = nextSampleRate;
+        void renderChart();
+      }
+    },
+    setGlobalPreamp(gainDb: number) {
+      if (Number.isFinite(gainDb)) {
+        globalPreamp = gainDb;
+        void renderChart();
+      }
+    },
+    setChannelPreamp(gainDb: number) {
+      if (Number.isFinite(gainDb)) {
+        channelPreamp = gainDb;
+        void renderChart();
+      }
+    },
+    async refresh() {
+      await loadChannel(currentChannel);
+    },
+  };
+}

@@ -4,6 +4,7 @@ mod device;
 use axum::Router;
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use tower_http::services::ServeDir;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -20,7 +21,10 @@ async fn main() {
         dspi: Arc::new(Mutex::new(client)),
     };
 
-    let app = Router::new().merge(api::router()).with_state(state);
+    let app = Router::new()
+        .merge(api::router())
+        .fallback_service(ServeDir::new("web"))
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
 

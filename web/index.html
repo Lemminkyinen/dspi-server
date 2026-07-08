@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>DSPi Control</title>
+    <meta
+      name="description"
+      content="DSPi control surface for status, global preamp, and channel preamps."
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <main id="main" class="app-shell">
+      <header class="topbar">
+        <div class="brand-wrap">
+          <div class="brand-mark" aria-hidden="true">
+            <svg
+              viewBox="0 0 64 64"
+              class="logo"
+              role="img"
+              aria-label="DSPi logo"
+            >
+              <rect x="8" y="8" width="48" height="48" rx="14" class="logo-box">
+              </rect>
+              <path
+                d="M20 40V24h8.5c5.5 0 9.5 3 9.5 8s-4 8-9.5 8H20Z"
+                class="logo-stroke"
+              >
+              </path>
+              <path d="M44 22v20" class="logo-stroke"></path>
+            </svg>
+          </div>
+          <div>
+            <p class="eyebrow">Device console</p>
+            <h1>DSPi Control</h1>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="topbar-overview">
+            <div
+              id="connection-pill"
+              class="pill pill-neutral status-pill"
+              aria-live="polite"
+            >
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="status-text">Connecting…</span>
+            </div>
+
+            <div class="pill info-pill">
+              <span class="info-label">Temp</span>
+              <span id="temperature">-- °C</span>
+            </div>
+
+            <div class="sample-rate-box">
+              <span class="info-label">Sample rate</span>
+              <span id="sample-rate" class="sample-rate-value">-- Hz</span>
+            </div>
+          </div>
+
+          <button
+            id="theme-toggle"
+            class="icon-btn"
+            type="button"
+            aria-label="Toggle theme"
+          >
+            ◐
+          </button>
+
+          <button id="refresh-btn" class="btn btn-secondary" type="button">
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <section class="grid-two">
+        <article class="card control-card">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">Global</p>
+              <h3>Preamp</h3>
+            </div>
+            <div class="value-chip" id="global-preamp-label">0.0 dB</div>
+          </div>
+
+          <input
+            id="global-preamp-range"
+            type="range"
+            min="-24"
+            max="12"
+            step="0.5"
+            value="0"
+            aria-label="Global preamp"
+          />
+
+          <div class="inline-controls">
+            <label class="field">
+              <span>Value</span>
+              <input
+                id="global-preamp-number"
+                type="number"
+                min="-24"
+                max="12"
+                step="0.5"
+                value="0"
+              />
+            </label>
+
+            <button
+              id="save-global-preamp"
+              class="btn btn-primary"
+              type="button"
+            >
+              Save global preamp
+            </button>
+          </div>
+
+          <p id="global-preamp-message" class="helper-text" aria-live="polite">
+          </p>
+        </article>
+
+        <article class="card chart-card">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">Visual</p>
+              <h3>Gain overview</h3>
+            </div>
+          </div>
+          <div id="gain-chart" class="chart"></div>
+        </article>
+      </section>
+
+      <section class="card channels-card">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Channels</p>
+            <h3>Per-channel preamp</h3>
+          </div>
+        </div>
+
+        <div id="channel-grid" class="channel-grid"></div>
+      </section>
+
+      <section class="card eq-card">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Equalizer</p>
+            <h3>Channel EQ</h3>
+          </div>
+          <div id="eq-status" class="pill">Idle</div>
+        </div>
+
+        <div class="eq-toolbar">
+          <label class="field eq-channel-field">
+            <span>Channel</span>
+            <select id="eq-channel"></select>
+          </label>
+
+          <p id="eq-message" class="helper-text"></p>
+        </div>
+
+        <div id="eq-chart" class="chart chart-xl"></div>
+
+        <div class="eq-table-wrap">
+          <div class="eq-table-head eq-table-row">
+            <div>Band</div>
+            <div>Hz</div>
+            <div>Type</div>
+            <div>Gain</div>
+            <div>Q</div>
+            <div>Action</div>
+          </div>
+          <div id="eq-rows" class="eq-rows"></div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/dist/app.js"></script>
+  </body>
+</html>
