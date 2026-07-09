@@ -4,15 +4,14 @@ import {
   getChannelPreamp,
   getPreamp,
   getStatus,
-  setChannelPreamp,
   setPreamp,
 } from "./api.ts";
 import {
-  mountEqEditor,
+  deserializeSettings,
   exportCurrentSettings,
   importSettings,
+  mountEqEditor,
   serializeSettings,
-  deserializeSettings
 } from "./eq.ts";
 declare const Plotly: {
   newPlot: (
@@ -38,10 +37,6 @@ const CHANNELS = [
 const statusOutput = document.querySelector("#status-output") as HTMLPreElement;
 const sampleRateEl = document.querySelector("#sample-rate") as HTMLElement;
 const temperatureEl = document.querySelector("#temperature") as HTMLElement;
-const deviceStateEl = document.querySelector("#device-state") as HTMLElement;
-const connectionPill = document.querySelector(
-  "#connection-pill",
-) as HTMLElement;
 
 const themeToggle = document.querySelector(
   "#theme-toggle",
@@ -76,7 +71,7 @@ const eqUi = mountEqEditor((channel, value) => {
 
 let currentGlobalPreamp = 0;
 const CHANNEL_IDS = [0, 1];
-let channelValues = new Array<number>(CHANNEL_IDS.length).fill(0);
+const channelValues = new Array<number>(CHANNEL_IDS.length).fill(0);
 let chartInitialized = false;
 
 function setTheme(theme: "light" | "dark") {
@@ -139,17 +134,6 @@ function setGlobalMessage(text: string, isError = false) {
   globalMessage.style.color = isError ? "var(--danger)" : "var(--text-muted)";
 }
 
-function getStatusField(
-  status: Record<string, unknown>,
-  keys: string[],
-  fallback = "—",
-): string {
-  for (const key of keys) {
-    const value = status[key];
-    if (value !== undefined && value !== null) return String(value);
-  }
-  return fallback;
-}
 
 function getTemperature(status: Record<string, unknown>): string {
   const raw = status["temperature_c"] ?? status["temperature"] ??
@@ -314,7 +298,9 @@ themeToggle.addEventListener("click", toggleTheme);
 
 const exportBtn = document.querySelector("#eq-export-btn") as HTMLButtonElement;
 const importBtn = document.querySelector("#eq-import-btn") as HTMLButtonElement;
-const importFile = document.querySelector("#eq-import-file") as HTMLInputElement;
+const importFile = document.querySelector(
+  "#eq-import-file",
+) as HTMLInputElement;
 
 importBtn?.addEventListener("click", () => {
   importFile?.click();
@@ -328,7 +314,9 @@ exportBtn?.addEventListener("click", async () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `dspi-eq-preset-${new Date().toISOString().split('T')[0]}.toml`;
+    a.download = `dspi-eq-preset-${
+      new Date().toISOString().split("T")[0]
+    }.toml`;
     a.click();
     URL.revokeObjectURL(url);
   } catch (err) {
@@ -349,7 +337,10 @@ importFile?.addEventListener("change", async (e) => {
     alert("Preset imported successfully!");
   } catch (err) {
     console.error("Import failed", err);
-    alert("Failed to import settings: " + (err instanceof Error ? err.message : String(err)));
+    alert(
+      "Failed to import settings: " +
+        (err instanceof Error ? err.message : String(err)),
+    );
   }
 });
 

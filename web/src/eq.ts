@@ -5,15 +5,13 @@ import {
   FilterType,
   getChannelPreamp,
   getEqBand,
+  getPreamp,
   setChannelPreamp,
   setEqBand,
-  getPreamp,
   setPreamp,
 } from "./api.ts";
 import { parse, stringify } from "@std/toml";
 
-let globalPreamp = 0;
-let channelPreamp = 0;
 
 declare const Plotly: {
   newPlot: (
@@ -495,7 +493,9 @@ export function mountEqEditor(
   function updatePreampUi(v: number) {
     channelPreamp = v;
     if (preampNumber) preampNumber.value = String(v);
-    const range = preampRow.querySelector("#eq-preamp-range") as HTMLInputElement;
+    const range = preampRow.querySelector(
+      "#eq-preamp-range",
+    ) as HTMLInputElement;
     if (range) range.value = String(v);
     void renderChart();
     onPreampChange?.(currentChannel, v);
@@ -515,8 +515,12 @@ export function mountEqEditor(
       </div>
     `;
 
-    preampNumber = preampRow.querySelector("#eq-preamp-number") as HTMLInputElement;
-    preampSaveBtn = preampRow.querySelector("#eq-preamp-save") as HTMLButtonElement;
+    preampNumber = preampRow.querySelector(
+      "#eq-preamp-number",
+    ) as HTMLInputElement;
+    preampSaveBtn = preampRow.querySelector(
+      "#eq-preamp-save",
+    ) as HTMLButtonElement;
 
     preampNumber.addEventListener("input", () => {
       const v = Number(preampNumber.value);
@@ -530,7 +534,9 @@ export function mountEqEditor(
         const v = Number(preampNumber.value);
         await setChannelPreamp(currentChannel, v);
         setStatus("Preamp saved", "success");
-        setMessage(`Saved preamp ${v.toFixed(1)} dB for channel ${currentChannel}.`);
+        setMessage(
+          `Saved preamp ${v.toFixed(1)} dB for channel ${currentChannel}.`,
+        );
       } catch (err) {
         const text = err instanceof Error ? err.message : String(err);
         setStatus("Save failed", "danger");
@@ -589,7 +595,7 @@ export type EqSettings = {
 
 export async function exportCurrentSettings(): Promise<EqSettings> {
   const global = await getPreamp();
-  
+
   const channels: EqSettings["channels"] = await Promise.all(
     EQ_CHANNEL_IDS.map(async (id) => {
       const preamp = await getChannelPreamp(id);
@@ -603,10 +609,10 @@ export async function exportCurrentSettings(): Promise<EqSettings> {
             gain: packet.gain_db,
             q: packet.q,
           };
-        })
+        }),
       );
       return { id, preamp: preamp.value, bands };
-    })
+    }),
   );
 
   return { global_preamp: global.value, channels };
@@ -614,7 +620,7 @@ export async function exportCurrentSettings(): Promise<EqSettings> {
 
 export async function importSettings(settings: EqSettings): Promise<void> {
   await setPreamp(settings.global_preamp);
-  
+
   await Promise.all(
     settings.channels.map(async (ch) => {
       await setChannelPreamp(ch.id, ch.preamp);
@@ -629,9 +635,9 @@ export async function importSettings(settings: EqSettings): Promise<void> {
             q: b.q,
             gain_db: b.gain,
           });
-        })
+        }),
       );
-    })
+    }),
   );
 }
 
@@ -642,4 +648,3 @@ export function serializeSettings(settings: EqSettings): string {
 export function deserializeSettings(tomlString: string): EqSettings {
   return parse(tomlString) as EqSettings;
 }
-
