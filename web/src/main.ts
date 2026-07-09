@@ -125,6 +125,7 @@ function setGlobalUi(value: number) {
   globalNumber.value = String(value);
   globalLabel.textContent = `${value.toFixed(1)} dB`;
   eqUi.setGlobalPreamp(value);
+  void updateChart();
 }
 
 function setGlobalMessage(text: string, isError = false) {
