@@ -308,3 +308,12 @@ themeToggle.addEventListener("click", toggleTheme);
 
 setTheme("dark");
 refreshAll();
+
+// Auto-update status (temperature, etc.) every 5 seconds
+setInterval(async () => {
+  try {
+    await loadStatus();
+  } catch (err) {
+    console.error("Background status update failed:", err);
+  }
+}, 5000);
