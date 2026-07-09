@@ -19,7 +19,7 @@
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
-  --content: 1220px;
+  --content: 1600px;
 }
 
 [data-theme="dark"] {
@@ -241,11 +241,17 @@ h3 {
   font-size: 1.25rem;
 }
 
-.grid-two {
+.dashboard-layout {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: 1fr 1.6fr;
   gap: 20px;
   margin-bottom: 20px;
+}
+
+.dashboard-left {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
 .control-card,
@@ -423,7 +429,7 @@ pre {
 
 @media (max-width: 980px) {
   .hero,
-  .grid-two {
+  .dashboard-layout {
     grid-template-columns: 1fr;
   }
 
