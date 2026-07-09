@@ -29,9 +29,6 @@ const CHANNELS = [
   { id: 1, label: "Right" },
 ];
 
-const channelCards = Array.from(
-  document.querySelectorAll<HTMLElement>("[data-channel-card]"),
-);
 const statusOutput = document.querySelector("#status-output") as HTMLPreElement;
 const sampleRateEl = document.querySelector("#sample-rate") as HTMLElement;
 const temperatureEl = document.querySelector("#temperature") as HTMLElement;
@@ -61,11 +58,15 @@ const saveGlobalBtn = document.querySelector(
   "#save-global-preamp",
 ) as HTMLButtonElement;
 
-const channelGrid = document.querySelector("#channel-grid") as HTMLElement;
 const chartEl = document.querySelector("#gain-chart") as HTMLElement;
 
 let currentSampleRate = 48000;
-const eqUi = mountEqEditor();
+const eqUi = mountEqEditor((channel, value) => {
+  if (channel >= 0 && channel < channelValues.length) {
+    channelValues[channel] = value;
+    void updateChart();
+  }
+});
 
 let currentGlobalPreamp = 0;
 const CHANNEL_IDS = [0, 1];
@@ -83,7 +84,7 @@ function toggleTheme() {
       : "dark";
   setTheme(current === "light" ? "dark" : "light");
   updateChart();
-  window.dispatchEvent(new Event("themechange"));
+  globalThis.dispatchEvent(new Event("themechange"));
 }
 
 function getSampleRateNumber(status: Record<string, unknown>): number {
@@ -159,117 +160,6 @@ function syncGlobalFromRange() {
 function syncGlobalFromNumber() {
   const value = Number(globalNumber.value);
   if (!Number.isNaN(value)) setGlobalUi(value);
-}
-function createChannelCard(channel: number): HTMLElement {
-  const card = document.createElement("article");
-  card.className = "channel-card";
-  card.dataset.channel = String(channel);
-
-  card.innerHTML = `
-    <div class="channel-card-head">
-      <div>
-        <div class="channel-index">Channel ${channel}</div>
-      </div>
-      <div class="channel-value" data-role="value">0.0 dB</div>
-    </div>
-
-    <input
-      data-role="range"
-      type="range"
-      min="-24"
-      max="12"
-      step="0.5"
-      value="0"
-      aria-label="Channel ${channel} preamp"
-    />
-
-    <div class="channel-actions">
-      <label class="field">
-        <span>Value</span>
-        <input
-          data-role="number"
-          type="number"
-          min="-24"
-          max="12"
-          step="0.5"
-          value="0"
-        />
-      </label>
-
-      <button data-role="save" class="btn btn-secondary" type="button">
-        Save channel
-      </button>
-    </div>
-
-    <p data-role="message" class="channel-message"></p>
-  `;
-
-  const range = card.querySelector('[data-role="range"]') as HTMLInputElement;
-  const number = card.querySelector('[data-role="number"]') as HTMLInputElement;
-  const valueEl = card.querySelector('[data-role="value"]') as HTMLElement;
-  const message = card.querySelector('[data-role="message"]') as HTMLElement;
-  const save = card.querySelector('[data-role="save"]') as HTMLButtonElement;
-
-  function setValue(v: number) {
-    channelValues[channel - 1] = v;
-    range.value = String(v);
-    number.value = String(v);
-    valueEl.textContent = `${v.toFixed(1)} dB`;
-
-    if (channel === 1) {
-      eqUi.setChannelPreamp(v);
-    }
-
-    void updateChart();
-  }
-
-  range.addEventListener("input", () => {
-    setValue(Number(range.value));
-  });
-
-  number.addEventListener("input", () => {
-    const v = Number(number.value);
-    if (!Number.isNaN(v)) setValue(v);
-  });
-
-  save.addEventListener("click", async () => {
-    try {
-      const v = Number(number.value);
-      await setChannelPreamp(channel, v);
-      setValue(v);
-      message.textContent = `Saved ${v.toFixed(1)} dB`;
-      message.style.color = "var(--text-muted)";
-      setConnectionState("Connected", "success");
-    } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      message.textContent = `Save failed: ${text}`;
-      message.style.color = "var(--danger)";
-      setConnectionState("Request failed", "danger");
-    }
-  });
-
-  return card;
-}
-function mountChannelCards() {
-  channelGrid.innerHTML = "";
-  for (const channel of CHANNEL_IDS) {
-    channelGrid.appendChild(createChannelCard(channel));
-  }
-}
-function updateChannelCard(index: number, value: number) {
-  const card = channelCards[index];
-  if (!card) return;
-
-  const ch = CHANNELS[index];
-  const labelEl = card.querySelector<HTMLElement>(".channel-label");
-  const valueEl = card.querySelector<HTMLElement>(".channel-value");
-  const sliderEl = card.querySelector<HTMLInputElement>("input[type='range']");
-
-  if (labelEl) labelEl.textContent = ch.label;
-  if (valueEl) valueEl.textContent = `${value} dB`;
-  if (sliderEl) sliderEl.value = String(value);
-
-  channelValues[index] = value;
 }
 function chartTheme() {
   const dark = document.documentElement.getAttribute("data-theme") !== "light";
@@ -365,7 +255,7 @@ async function loadChannelPreamps() {
   );
 
   results.forEach((res, index) => {
-    updateChannelCard(index, res.value);
+    channelValues[index] = res.value;
   });
 
   eqUi.setChannelPreamp(results[0]?.value ?? 0);
@@ -415,6 +305,5 @@ globalNumber.addEventListener("input", syncGlobalFromNumber);
 refreshBtn.addEventListener("click", refreshAll);
 themeToggle.addEventListener("click", toggleTheme);
 
-mountChannelCards();
 setTheme("dark");
 refreshAll();

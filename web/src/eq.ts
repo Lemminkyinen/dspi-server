@@ -1,6 +1,13 @@
 /// <reference lib="dom" />
 
-import { FilterPacket, FilterType, getEqBand, setEqBand } from "./api.ts";
+import {
+  FilterPacket,
+  FilterType,
+  getChannelPreamp,
+  getEqBand,
+  setChannelPreamp,
+  setEqBand,
+} from "./api.ts";
 
 let globalPreamp = 0;
 let channelPreamp = 0;
@@ -197,7 +204,9 @@ function biquadMagnitudeDb(
   return 20 * Math.log10(Math.max(mag, 1e-9));
 }
 
-export function mountEqEditor(): EqUiHandle {
+export function mountEqEditor(
+  onPreampChange?: (channel: number, value: number) => void,
+): EqUiHandle {
   const channelSelect = document.querySelector(
     "#eq-channel",
   ) as HTMLSelectElement;
@@ -213,6 +222,10 @@ export function mountEqEditor(): EqUiHandle {
   let packets: FilterPacket[] = EQ_BANDS.map((band) =>
     defaultPacket(currentChannel, band)
   );
+
+  const preampRow = document.querySelector("#eq-preamp-row") as HTMLElement;
+  let preampNumber: HTMLInputElement;
+  let preampSaveBtn: HTMLButtonElement;
   let chartReady = false;
 
   function setStatus(
@@ -443,6 +456,18 @@ export function mountEqEditor(): EqUiHandle {
       EQ_BANDS.map((band) => loadBand(channel, band)),
     );
 
+    try {
+      const res = await getChannelPreamp(channel);
+      channelPreamp = res.value;
+      initPreampRow();
+      updatePreampUi(res.value);
+    } catch (err) {
+      console.error("Failed to load preamp", err);
+      channelPreamp = 0;
+      initPreampRow();
+      updatePreampUi(0);
+    }
+
     renderRows();
     await renderChart();
 
@@ -463,6 +488,55 @@ export function mountEqEditor(): EqUiHandle {
     currentChannel = Number(channelSelect.value);
     await loadChannel(currentChannel);
   });
+
+  function updatePreampUi(v: number) {
+    channelPreamp = v;
+    if (preampNumber) preampNumber.value = String(v);
+    const range = preampRow.querySelector("#eq-preamp-range") as HTMLInputElement;
+    if (range) range.value = String(v);
+    void renderChart();
+    onPreampChange?.(currentChannel, v);
+  }
+
+  function initPreampRow() {
+    preampRow.innerHTML = `
+      <div class="eq-band-name">Preamp</div>
+      <div class="eq-cell" style="visibility: hidden">Empty</div>
+      <div class="eq-cell" style="visibility: hidden">Empty</div>
+      <div class="eq-cell">
+        <input id="eq-preamp-number" type="number" min="-24" max="12" step="0.5" value="${channelPreamp}" />
+      </div>
+      <div class="eq-cell" style="visibility: hidden">Empty</div>
+      <div class="eq-cell">
+        <button id="eq-preamp-save" class="btn btn-primary eq-save-btn" type="button">Save</button>
+      </div>
+    `;
+
+    preampNumber = preampRow.querySelector("#eq-preamp-number") as HTMLInputElement;
+    preampSaveBtn = preampRow.querySelector("#eq-preamp-save") as HTMLButtonElement;
+
+    preampNumber.addEventListener("input", () => {
+      const v = Number(preampNumber.value);
+      if (!Number.isNaN(v)) {
+        updatePreampUi(v);
+      }
+    });
+
+    preampSaveBtn.addEventListener("click", async () => {
+      try {
+        const v = Number(preampNumber.value);
+        await setChannelPreamp(currentChannel, v);
+        setStatus("Preamp saved", "success");
+        setMessage(`Saved preamp ${v.toFixed(1)} dB for channel ${currentChannel}.`);
+      } catch (err) {
+        const text = err instanceof Error ? err.message : String(err);
+        setStatus("Save failed", "danger");
+        setMessage(text, true);
+      }
+    });
+  }
+
+  initPreampRow();
 
   window.addEventListener("themechange", () => {
     void renderChart();
