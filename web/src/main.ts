@@ -7,7 +7,13 @@ import {
   setChannelPreamp,
   setPreamp,
 } from "./api.ts";
-import { mountEqEditor } from "./eq.ts";
+import {
+  mountEqEditor,
+  exportCurrentSettings,
+  importSettings,
+  serializeSettings,
+  deserializeSettings
+} from "./eq.ts";
 declare const Plotly: {
   newPlot: (
     el: HTMLElement,
@@ -305,6 +311,47 @@ globalRange.addEventListener("input", syncGlobalFromRange);
 globalNumber.addEventListener("input", syncGlobalFromNumber);
 refreshBtn.addEventListener("click", refreshAll);
 themeToggle.addEventListener("click", toggleTheme);
+
+const exportBtn = document.querySelector("#eq-export-btn") as HTMLButtonElement;
+const importBtn = document.querySelector("#eq-import-btn") as HTMLButtonElement;
+const importFile = document.querySelector("#eq-import-file") as HTMLInputElement;
+
+importBtn?.addEventListener("click", () => {
+  importFile?.click();
+});
+
+exportBtn?.addEventListener("click", async () => {
+  try {
+    const settings = await exportCurrentSettings();
+    const toml = serializeSettings(settings);
+    const blob = new Blob([toml], { type: "text/toml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dspi-eq-preset-${new Date().toISOString().split('T')[0]}.toml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error("Export failed", err);
+    alert("Failed to export settings");
+  }
+});
+
+importFile?.addEventListener("change", async (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const settings = deserializeSettings(text);
+    await importSettings(settings);
+    await refreshAll();
+    alert("Preset imported successfully!");
+  } catch (err) {
+    console.error("Import failed", err);
+    alert("Failed to import settings: " + (err instanceof Error ? err.message : String(err)));
+  }
+});
 
 setTheme("dark");
 refreshAll();

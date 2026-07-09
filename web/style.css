@@ -416,6 +416,11 @@ pre {
   margin-top: 10px;
 }
 
+.preset-actions {
+  display: flex;
+  gap: 8px;
+}
+
 @media (max-width: 980px) {
   .hero,
   .grid-two {

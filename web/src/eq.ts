@@ -7,7 +7,10 @@ import {
   getEqBand,
   setChannelPreamp,
   setEqBand,
+  getPreamp,
+  setPreamp,
 } from "./api.ts";
+import { parse, stringify } from "@std/toml";
 
 let globalPreamp = 0;
 let channelPreamp = 0;
@@ -538,7 +541,7 @@ export function mountEqEditor(
 
   initPreampRow();
 
-  window.addEventListener("themechange", () => {
+  globalThis.addEventListener("themechange", () => {
     void renderChart();
   });
 
@@ -569,3 +572,74 @@ export function mountEqEditor(
     },
   };
 }
+
+export type EqSettings = {
+  global_preamp: number;
+  channels: {
+    id: number;
+    preamp: number;
+    bands: Record<number, {
+      type: FilterType;
+      freq: number;
+      gain: number;
+      q: number;
+    }>;
+  }[];
+};
+
+export async function exportCurrentSettings(): Promise<EqSettings> {
+  const global = await getPreamp();
+  
+  const channels: EqSettings["channels"] = await Promise.all(
+    EQ_CHANNEL_IDS.map(async (id) => {
+      const preamp = await getChannelPreamp(id);
+      const bands: EqSettings["channels"][0]["bands"] = {};
+      await Promise.all(
+        EQ_BANDS.map(async (band) => {
+          const packet = await getEqBand(id, band);
+          bands[band] = {
+            type: packet.filter_type,
+            freq: packet.freq,
+            gain: packet.gain_db,
+            q: packet.q,
+          };
+        })
+      );
+      return { id, preamp: preamp.value, bands };
+    })
+  );
+
+  return { global_preamp: global.value, channels };
+}
+
+export async function importSettings(settings: EqSettings): Promise<void> {
+  await setPreamp(settings.global_preamp);
+  
+  await Promise.all(
+    settings.channels.map(async (ch) => {
+      await setChannelPreamp(ch.id, ch.preamp);
+      await Promise.all(
+        Object.entries(ch.bands).map(async ([bandIndex, b]) => {
+          await setEqBand({
+            channel: ch.id,
+            band: Number(bandIndex),
+            filter_type: b.type,
+            reserved: 0,
+            freq: b.freq,
+            q: b.q,
+            gain_db: b.gain,
+          });
+        })
+      );
+    })
+  );
+}
+
+export function serializeSettings(settings: EqSettings): string {
+  return stringify(settings);
+}
+
+export function deserializeSettings(tomlString: string): EqSettings {
+  return parse(tomlString) as EqSettings;
+}
+
