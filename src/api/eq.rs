@@ -28,10 +28,11 @@ async fn get_eq_param(
     State(state): State<crate::AppState>,
     Path((channel, band)): Path<(u8, u8)>,
 ) -> Result<Json<FilterPacket>, StatusCode> {
-    let client = state.dspi.lock().await;
-    let packet = client
-        .get_eq_param(channel, band)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let packet = state
+        .dspi
+        .with_client(|c| c.get_eq_param(channel, band))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(Json(packet))
 }
 
@@ -39,20 +40,22 @@ async fn set_eq_param(
     State(state): State<crate::AppState>,
     Json(packet): Json<FilterPacket>,
 ) -> Result<StatusCode, StatusCode> {
-    let client = state.dspi.lock().await;
-    client
-        .set_eq_param(&packet)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    state
+        .dspi
+        .with_client(|c| c.set_eq_param(&packet))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_bypass(
     State(state): State<crate::AppState>,
 ) -> Result<Json<BoolResponse>, StatusCode> {
-    let client = state.dspi.lock().await;
-    let value = client
-        .get_bypass()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let value = state
+        .dspi
+        .with_client(|c| c.get_bypass())
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(Json(BoolResponse { value }))
 }
 
@@ -60,9 +63,10 @@ async fn set_bypass(
     State(state): State<crate::AppState>,
     Json(payload): Json<SetBypassRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let client = state.dspi.lock().await;
-    client
-        .set_bypass(payload.enabled)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    state
+        .dspi
+        .with_client(|c| c.set_bypass(payload.enabled))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(StatusCode::NO_CONTENT)
 }

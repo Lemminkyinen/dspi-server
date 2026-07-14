@@ -29,10 +29,11 @@ pub fn router() -> Router<crate::AppState> {
 async fn get_master_volume(
     State(state): State<crate::AppState>,
 ) -> Result<Json<FloatResponse>, StatusCode> {
-    let client = state.dspi.lock().await;
-    let value = client
-        .get_master_volume()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let value = state
+        .dspi
+        .with_client(|c| c.get_master_volume())
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(Json(FloatResponse { value }))
 }
 
@@ -40,20 +41,22 @@ async fn set_master_volume(
     State(state): State<crate::AppState>,
     Json(payload): Json<SetVolumeRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let client = state.dspi.lock().await;
-    client
-        .set_master_volume(payload.value)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    state
+        .dspi
+        .with_client(|c| c.set_master_volume(payload.value))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_preamp(
     State(state): State<crate::AppState>,
 ) -> Result<Json<FloatResponse>, StatusCode> {
-    let client = state.dspi.lock().await;
-    let value = client
-        .get_preamp()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let value = state
+        .dspi
+        .with_client(|c| c.get_preamp())
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(Json(FloatResponse { value }))
 }
 
@@ -61,10 +64,11 @@ async fn set_preamp(
     State(state): State<crate::AppState>,
     Json(payload): Json<SetVolumeRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let client = state.dspi.lock().await;
-    client
-        .set_preamp(payload.value)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    state
+        .dspi
+        .with_client(|c| c.set_preamp(payload.value))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -72,10 +76,11 @@ async fn get_preamp_ch(
     State(state): State<crate::AppState>,
     Path(channel): Path<u8>,
 ) -> Result<Json<FloatResponse>, StatusCode> {
-    let client = state.dspi.lock().await;
-    let value = client
-        .get_preamp_ch(channel)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let value = state
+        .dspi
+        .with_client(|c| c.get_preamp_ch(channel))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(Json(FloatResponse { value }))
 }
 
@@ -84,9 +89,10 @@ async fn set_preamp_ch(
     Path(channel): Path<u8>,
     Json(payload): Json<SetVolumeRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let client = state.dspi.lock().await;
-    client
-        .set_preamp_ch(channel, payload.value)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    state
+        .dspi
+        .with_client(|c| c.set_preamp_ch(channel, payload.value))
+        .await
+        .map_err(super::usb_error_status)?;
     Ok(StatusCode::NO_CONTENT)
 }

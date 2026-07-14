@@ -98,6 +98,55 @@
           <article class="card control-card">
             <div class="section-head">
               <div>
+                <p class="section-kicker">Output</p>
+                <h3>Master volume</h3>
+              </div>
+              <div class="value-chip" id="master-volume-label">0.0 dB</div>
+            </div>
+
+            <input
+              id="master-volume-range"
+              type="range"
+              min="-60"
+              max="0"
+              step="0.5"
+              value="0"
+              aria-label="Master volume"
+            />
+
+            <div class="inline-controls">
+              <label class="field">
+                <span>Value</span>
+                <input
+                  id="master-volume-number"
+                  type="number"
+                  min="-60"
+                  max="0"
+                  step="0.5"
+                  value="0"
+                />
+              </label>
+
+              <button
+                id="save-master-volume"
+                class="btn btn-primary"
+                type="button"
+              >
+                Save master volume
+              </button>
+            </div>
+
+            <p
+              id="master-volume-message"
+              class="helper-text"
+              aria-live="polite"
+            >
+            </p>
+          </article>
+
+          <article class="card control-card">
+            <div class="section-head">
+              <div>
                 <p class="section-kicker">Global</p>
                 <h3>Preamp</h3>
               </div>

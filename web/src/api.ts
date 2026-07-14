@@ -19,6 +19,23 @@ export async function getStatus(): Promise<DeviceStatus> {
   return (await res.json()) as DeviceStatus;
 }
 
+export async function getMasterVolume(): Promise<FloatResponse> {
+  const res = await expectOk(await fetch("/volume/master"));
+  return (await res.json()) as FloatResponse;
+}
+
+export async function setMasterVolume(value: number): Promise<void> {
+  await expectOk(
+    await fetch("/volume/master", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ value }),
+    }),
+  );
+}
+
 export async function getPreamp(): Promise<FloatResponse> {
   const res = await expectOk(await fetch("/preamp"));
   return (await res.json()) as FloatResponse;

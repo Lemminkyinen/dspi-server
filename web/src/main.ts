@@ -2,8 +2,10 @@
 
 import {
   getChannelPreamp,
+  getMasterVolume,
   getPreamp,
   getStatus,
+  setMasterVolume,
   setPreamp,
 } from "./api.ts";
 import {
@@ -57,6 +59,22 @@ const globalMessage = document.querySelector(
 ) as HTMLElement;
 const saveGlobalBtn = document.querySelector(
   "#save-global-preamp",
+) as HTMLButtonElement;
+
+const masterRange = document.querySelector(
+  "#master-volume-range",
+) as HTMLInputElement;
+const masterNumber = document.querySelector(
+  "#master-volume-number",
+) as HTMLInputElement;
+const masterLabel = document.querySelector(
+  "#master-volume-label",
+) as HTMLElement;
+const masterMessage = document.querySelector(
+  "#master-volume-message",
+) as HTMLElement;
+const saveMasterBtn = document.querySelector(
+  "#save-master-volume",
 ) as HTMLButtonElement;
 
 const chartEl = document.querySelector("#gain-chart") as HTMLElement;
@@ -134,6 +152,16 @@ function setGlobalMessage(text: string, isError = false) {
   globalMessage.style.color = isError ? "var(--danger)" : "var(--text-muted)";
 }
 
+function setMasterVolumeUi(value: number) {
+  masterRange.value = String(value);
+  masterNumber.value = String(value);
+  masterLabel.textContent = `${value.toFixed(1)} dB`;
+}
+
+function setMasterMessage(text: string, isError = false) {
+  masterMessage.textContent = text;
+  masterMessage.style.color = isError ? "var(--danger)" : "var(--text-muted)";
+}
 
 function getTemperature(status: Record<string, unknown>): string {
   const raw = status["temperature_c"] ?? status["temperature"] ??
@@ -151,6 +179,15 @@ function syncGlobalFromRange() {
 function syncGlobalFromNumber() {
   const value = Number(globalNumber.value);
   if (!Number.isNaN(value)) setGlobalUi(value);
+}
+
+function syncMasterFromRange() {
+  setMasterVolumeUi(Number(masterRange.value));
+}
+
+function syncMasterFromNumber() {
+  const value = Number(masterNumber.value);
+  if (!Number.isNaN(value)) setMasterVolumeUi(value);
 }
 function chartTheme() {
   const dark = document.documentElement.getAttribute("data-theme") !== "light";
@@ -240,6 +277,11 @@ async function loadGlobalPreamp() {
   setGlobalUi(res.value);
 }
 
+async function loadMasterVolume() {
+  const res = await getMasterVolume();
+  setMasterVolumeUi(res.value);
+}
+
 async function loadChannelPreamps() {
   const results = await Promise.all(
     CHANNELS.map((ch) => getChannelPreamp(ch.id)),
@@ -291,8 +333,24 @@ saveGlobalBtn.addEventListener("click", async () => {
   }
 });
 
+saveMasterBtn.addEventListener("click", async () => {
+  try {
+    const value = Number(masterNumber.value);
+    await setMasterVolume(value);
+    setMasterVolumeUi(value);
+    setConnectionState("Connected", "success");
+    setMasterMessage(`Saved master volume: ${value.toFixed(1)} dB`);
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    setConnectionState("Request failed", "danger");
+    setMasterMessage(`Save failed: ${text}`, true);
+  }
+});
+
 globalRange.addEventListener("input", syncGlobalFromRange);
 globalNumber.addEventListener("input", syncGlobalFromNumber);
+masterRange.addEventListener("input", syncMasterFromRange);
+masterNumber.addEventListener("input", syncMasterFromNumber);
 refreshBtn.addEventListener("click", refreshAll);
 themeToggle.addEventListener("click", toggleTheme);
 
