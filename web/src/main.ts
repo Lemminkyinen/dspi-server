@@ -320,6 +320,7 @@ async function refreshAll() {
         "Device disconnected — waiting for it to be plugged back in.",
         true,
       );
+      await updateChart();
       return;
     }
 
@@ -338,6 +339,12 @@ async function refreshAll() {
 
     if (statusOutput) {
       statusOutput.textContent = `Load failed: ${text}`;
+    }
+
+    try {
+      await updateChart();
+    } catch {
+      // Plotly may be unavailable; leave the chart empty
     }
   }
 }
