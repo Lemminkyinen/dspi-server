@@ -2,7 +2,10 @@ export type FloatResponse = {
   value: number;
 };
 
-export type DeviceStatus = Record<string, unknown>;
+export type DeviceStatus = {
+  connected?: boolean;
+  [key: string]: unknown;
+};
 
 async function expectOk(res: Response): Promise<Response> {
   if (!res.ok) {

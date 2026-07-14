@@ -185,7 +185,11 @@
               </button>
             </div>
 
-            <p id="global-preamp-message" class="helper-text" aria-live="polite">
+            <p
+              id="global-preamp-message"
+              class="helper-text"
+              aria-live="polite"
+            >
             </p>
           </article>
 
@@ -201,38 +205,39 @@
         </section>
 
         <section class="card eq-card">
-        <div class="section-head">
-          <div>
-            <p class="section-kicker">Equalizer</p>
-            <h3>Channel EQ</h3>
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">Equalizer</p>
+              <h3>Channel EQ</h3>
+            </div>
+            <div id="eq-status" class="pill">Idle</div>
           </div>
-          <div id="eq-status" class="pill">Idle</div>
-        </div>
 
-        <div class="eq-toolbar">
-          <label class="field eq-channel-field">
-            <span>Channel</span>
-            <select id="eq-channel"></select>
-          </label>
+          <div class="eq-toolbar">
+            <label class="field eq-channel-field">
+              <span>Channel</span>
+              <select id="eq-channel"></select>
+            </label>
 
-          <p id="eq-message" class="helper-text"></p>
-        </div>
-
-        <div id="eq-chart" class="chart chart-xl"></div>
-
-        <div class="eq-table-wrap">
-          <div class="eq-table-head eq-table-row">
-            <div>Band</div>
-            <div>Hz</div>
-            <div>Type</div>
-            <div>Gain</div>
-            <div>Q</div>
-            <div>Action</div>
+            <p id="eq-message" class="helper-text"></p>
           </div>
-          <div id="eq-preamp-row" class="eq-table-row"></div>
-          <div id="eq-rows" class="eq-rows"></div>
-        </div>
-      </section>
+
+          <div id="eq-chart" class="chart chart-xl"></div>
+
+          <div class="eq-table-wrap">
+            <div class="eq-table-head eq-table-row">
+              <div>Band</div>
+              <div>Hz</div>
+              <div>Type</div>
+              <div>Gain</div>
+              <div>Q</div>
+              <div>Action</div>
+            </div>
+            <div id="eq-preamp-row" class="eq-table-row"></div>
+            <div id="eq-rows" class="eq-rows"></div>
+          </div>
+        </section>
+      </div>
     </main>
 
     <script type="module" src="/dist/app.js"></script>

@@ -4,6 +4,7 @@ use super::constants as cnst;
 use super::models::FilterPacket;
 use rusb::{Context, DeviceHandle, Direction, Recipient, RequestType, UsbContext, request_type};
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 const VID: u16 = 0x2e8b;
 const PID: u16 = 0xfeaa;
@@ -63,6 +64,74 @@ impl DSPiClient {
         let handler = UsbHandler::new(self.vid, self.pid)?;
         Ok(DSPiClientConnected::new(handler))
     }
+}
+
+/// Manages the DSPi USB connection with support for hot-plugging.
+///
+/// The connection is (re)established lazily: if the device is not connected
+/// when an operation is requested, a connection attempt is made first. If an
+/// operation fails with an error that indicates the device is gone, the stale
+/// handle is dropped so a later operation can reconnect.
+pub struct DSPiManager {
+    conn: Mutex<Option<DSPiClientConnected>>,
+}
+
+impl DSPiManager {
+    pub fn new() -> Self {
+        Self {
+            conn: Mutex::new(None),
+        }
+    }
+
+    /// Run `op` against the connected device, connecting first if needed.
+    ///
+    /// Returns `Err(rusb::Error::NoDevice)` when the device is not plugged in.
+    pub async fn with_client<T>(
+        &self,
+        op: impl FnOnce(&DSPiClientConnected) -> rusb::Result<T>,
+    ) -> rusb::Result<T> {
+        let mut guard = self.conn.lock().await;
+
+        if guard.is_none() {
+            *guard = Some(DSPiClient::new().connect()?);
+            println!("DSPi connected");
+        }
+
+        let client = guard.as_ref().expect("connection was just established");
+        match op(client) {
+            Err(err) if is_disconnect_error(err) => {
+                *guard = None;
+                println!("DSPi disconnected: {err}");
+                Err(err)
+            }
+            result => result,
+        }
+    }
+
+    /// Probe the device to verify it is still responsive, reconnecting if it
+    /// was plugged back in since the last check.
+    pub async fn check_connection(&self) -> bool {
+        self.with_client(|c| c.get_sample_rate()).await.is_ok()
+    }
+}
+
+impl Default for DSPiManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Errors that mean the device handle is stale and must be reopened,
+/// as opposed to transient errors (e.g. a timeout) on a healthy handle.
+fn is_disconnect_error(err: rusb::Error) -> bool {
+    matches!(
+        err,
+        rusb::Error::NoDevice
+            | rusb::Error::Io
+            | rusb::Error::Pipe
+            | rusb::Error::NotFound
+            | rusb::Error::Other
+    )
 }
 
 pub struct DSPiClientConnected {

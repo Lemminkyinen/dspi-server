@@ -253,12 +253,26 @@ async function updateChart() {
   }
 }
 
-async function loadStatus() {
+// null = unknown (e.g. server unreachable)
+let deviceConnected: boolean | null = null;
+
+async function loadStatus(): Promise<boolean> {
   const status = await getStatus();
+  const connected = status.connected !== false;
+  deviceConnected = connected;
 
   if (statusOutput) {
     statusOutput.textContent = JSON.stringify(status, null, 2);
   }
+
+  if (!connected) {
+    setConnectionState("Device disconnected", "danger");
+    sampleRateEl.textContent = "—";
+    temperatureEl.textContent = "—";
+    return false;
+  }
+
+  setConnectionState("Connected", "success");
 
   currentSampleRate = getSampleRateNumber(status);
   eqUi.setSampleRate(currentSampleRate);
@@ -270,6 +284,7 @@ async function loadStatus() {
     : `${currentSampleRate} Hz`;
 
   temperatureEl.textContent = getTemperature(status);
+  return true;
 }
 
 async function loadGlobalPreamp() {
@@ -299,7 +314,16 @@ async function refreshAll() {
   setGlobalMessage("Loading…");
 
   try {
-    await loadStatus();
+    const connected = await loadStatus();
+    if (!connected) {
+      setGlobalMessage(
+        "Device disconnected — waiting for it to be plugged back in.",
+        true,
+      );
+      return;
+    }
+
+    await loadMasterVolume();
     await loadGlobalPreamp();
     await loadChannelPreamps();
     await eqUi.refresh();
@@ -405,11 +429,18 @@ importFile?.addEventListener("change", async (e) => {
 setTheme("dark");
 refreshAll();
 
-// Auto-update status (temperature, etc.) every 5 seconds
+// Auto-update status (temperature, connection state, etc.) every 5 seconds
 setInterval(async () => {
+  const wasConnected = deviceConnected;
   try {
-    await loadStatus();
+    const connected = await loadStatus();
+    if (connected && wasConnected === false) {
+      // Device was just plugged back in — reload all values
+      await refreshAll();
+    }
   } catch (err) {
+    deviceConnected = null;
+    setConnectionState("Server unreachable", "danger");
     console.error("Background status update failed:", err);
   }
 }, 5000);

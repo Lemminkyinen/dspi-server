@@ -1,31 +1,24 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{Json, Router, extract::State, routing::get};
 use serde::Serialize;
 
 #[derive(Serialize)]
 struct SystemStatusResponse {
-    sample_rate: u32,
-    temperature_c: f32,
+    connected: bool,
+    sample_rate: Option<u32>,
+    temperature_c: Option<f32>,
 }
 
 pub fn router() -> Router<crate::AppState> {
     Router::new().route("/system/status", get(get_status))
 }
 
-async fn get_status(
-    State(state): State<crate::AppState>,
-) -> Result<Json<SystemStatusResponse>, StatusCode> {
-    let client = state.dspi.lock().await;
+async fn get_status(State(state): State<crate::AppState>) -> Json<SystemStatusResponse> {
+    let sample_rate = state.dspi.with_client(|c| c.get_sample_rate()).await.ok();
+    let temperature_c = state.dspi.with_client(|c| c.get_system_temp()).await.ok();
 
-    let sample_rate = client
-        .get_sample_rate()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    let temperature_c = client
-        .get_system_temp()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    Ok(Json(SystemStatusResponse {
+    Json(SystemStatusResponse {
+        connected: sample_rate.is_some(),
         sample_rate,
         temperature_c,
-    }))
+    })
 }

@@ -12,7 +12,6 @@ import {
 } from "./api.ts";
 import { parse, stringify } from "@std/toml";
 
-
 declare const Plotly: {
   newPlot: (
     el: HTMLElement,
