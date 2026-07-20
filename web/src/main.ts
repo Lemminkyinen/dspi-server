@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import {
+  enterBootloader,
   getChannelPreamp,
   getMasterVolume,
   getPreamp,
@@ -78,6 +79,13 @@ const saveMasterBtn = document.querySelector(
 ) as HTMLButtonElement;
 
 const chartEl = document.querySelector("#gain-chart") as HTMLElement;
+
+const bootloaderBtn = document.querySelector(
+  "#enter-bootloader-btn",
+) as HTMLButtonElement;
+const bootloaderMessage = document.querySelector(
+  "#bootloader-message",
+) as HTMLElement;
 
 let currentSampleRate = 48000;
 const eqUi = mountEqEditor((channel, value) => {
@@ -161,6 +169,13 @@ function setMasterVolumeUi(value: number) {
 function setMasterMessage(text: string, isError = false) {
   masterMessage.textContent = text;
   masterMessage.style.color = isError ? "var(--danger)" : "var(--text-muted)";
+}
+
+function setBootloaderMessage(text: string, isError = false) {
+  bootloaderMessage.textContent = text;
+  bootloaderMessage.style.color = isError
+    ? "var(--danger)"
+    : "var(--text-muted)";
 }
 
 function getTemperature(status: Record<string, unknown>): string {
@@ -375,6 +390,29 @@ saveMasterBtn.addEventListener("click", async () => {
     const text = err instanceof Error ? err.message : String(err);
     setConnectionState("Request failed", "danger");
     setMasterMessage(`Save failed: ${text}`, true);
+  }
+});
+
+bootloaderBtn.addEventListener("click", async () => {
+  const confirmed = confirm(
+    "Reboot the device into its UF2 bootloader?\n\n" +
+      "It will disconnect and stop passing audio until new firmware is " +
+      "flashed and it's rebooted normally.",
+  );
+  if (!confirmed) return;
+
+  bootloaderBtn.disabled = true;
+  setBootloaderMessage("Rebooting into bootloader…");
+
+  try {
+    await enterBootloader();
+    setBootloaderMessage("Device is rebooting into the bootloader.");
+    setConnectionState("Device disconnected", "danger");
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    setBootloaderMessage(`Failed to enter bootloader: ${text}`, true);
+  } finally {
+    bootloaderBtn.disabled = false;
   }
 });
 

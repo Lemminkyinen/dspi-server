@@ -202,6 +202,37 @@
             </div>
             <div id="gain-chart" class="chart"></div>
           </article>
+
+          <article class="card control-card">
+            <div class="section-head">
+              <div>
+                <p class="section-kicker">Maintenance</p>
+                <h3>Firmware</h3>
+              </div>
+            </div>
+
+            <p class="helper-text">
+              Reboots the device into its UF2 bootloader for a firmware
+              update. The device disconnects and stops passing audio until
+              it's rebooted normally afterward.
+            </p>
+
+            <div class="inline-controls">
+              <button
+                id="enter-bootloader-btn"
+                class="btn btn-danger"
+                type="button"
+              >
+                Enter bootloader
+              </button>
+            </div>
+
+            <p
+              id="bootloader-message"
+              class="helper-text"
+              aria-live="polite"
+            ></p>
+          </article>
         </section>
 
         <section class="card eq-card">

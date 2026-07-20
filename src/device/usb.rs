@@ -113,6 +113,17 @@ impl DSPiManager {
     pub async fn check_connection(&self) -> bool {
         self.with_client(|c| c.get_sample_rate()).await.is_ok()
     }
+
+    /// Reboots the device into its UF2 bootloader for a firmware update.
+    ///
+    /// The device disconnects as soon as it acts on this request, so the
+    /// cached handle is dropped afterward regardless of the outcome —
+    /// it would otherwise be reused as if still valid.
+    pub async fn enter_bootloader(&self) -> rusb::Result<()> {
+        let result = self.with_client(|c| c.enter_bootloader()).await;
+        *self.conn.lock().await = None;
+        result
+    }
 }
 
 impl Default for DSPiManager {
@@ -316,6 +327,28 @@ impl DSPiClientConnected {
         self.handler
             .write_control(cnst::REQ_SET_BYPASS, &data, 0, 0)?;
         Ok(())
+    }
+
+    /// Reboots the device into its UF2 bootloader for a firmware update.
+    ///
+    /// The device disconnects as soon as it acts on this request, so a
+    /// `NoDevice`/`Pipe`/`Io` error from the transfer itself is expected
+    /// and is treated as success rather than a failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `rusb::Error` if the transfer fails for a reason other
+    /// than the device dropping off the bus.
+    pub fn enter_bootloader(&self) -> rusb::Result<()> {
+        let mut buf = [0u8; 1];
+        match self
+            .handler
+            .read_control(cnst::REQ_ENTER_BOOTLOADER, &mut buf, 0, 0)
+        {
+            Ok(_) => Ok(()),
+            Err(err) if is_disconnect_error(err) => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 }
 

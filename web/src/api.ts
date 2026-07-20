@@ -22,6 +22,14 @@ export async function getStatus(): Promise<DeviceStatus> {
   return (await res.json()) as DeviceStatus;
 }
 
+export async function enterBootloader(): Promise<void> {
+  await expectOk(
+    await fetch("/system/bootloader", {
+      method: "POST",
+    }),
+  );
+}
+
 export async function getMasterVolume(): Promise<FloatResponse> {
   const res = await expectOk(await fetch("/volume/master"));
   return (await res.json()) as FloatResponse;
