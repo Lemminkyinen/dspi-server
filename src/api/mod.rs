@@ -10,7 +10,10 @@ use axum::{Router, http::StatusCode};
 fn usb_error_status(err: rusb::Error) -> StatusCode {
     match err {
         rusb::Error::NoDevice => StatusCode::SERVICE_UNAVAILABLE,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
+        _ => {
+            eprintln!("Internal server error from USB request: {err}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     }
 }
 

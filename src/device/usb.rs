@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 const VID: u16 = 0x2e8b;
 const PID: u16 = 0xfeaa;
 const TIMEOUT: Duration = Duration::from_millis(500);
+const VENDOR_INTERFACE_INDEX: u16 = 2;
 
 /// Internal helper to find and open the device on demand.
 /// This makes the server resilient to USB hot-plugging.
@@ -137,11 +138,7 @@ impl Default for DSPiManager {
 fn is_disconnect_error(err: rusb::Error) -> bool {
     matches!(
         err,
-        rusb::Error::NoDevice
-            | rusb::Error::Io
-            | rusb::Error::Pipe
-            | rusb::Error::NotFound
-            | rusb::Error::Other
+        rusb::Error::NoDevice | rusb::Error::Io | rusb::Error::NotFound | rusb::Error::Other
     )
 }
 
@@ -176,16 +173,24 @@ impl DSPiClientConnected {
     /// Get the sampling rate. 44100, 48000 or 96000
     pub fn get_sample_rate(&self) -> rusb::Result<u32> {
         let mut buf = [0u8; 4];
-        self.handler
-            .read_control(cnst::REQ_GET_STATUS, &mut buf, cnst::STATUS_SAMPLE_RATE, 0)?;
+        self.handler.read_control(
+            cnst::REQ_GET_STATUS,
+            &mut buf,
+            cnst::STATUS_SAMPLE_RATE,
+            VENDOR_INTERFACE_INDEX,
+        )?;
         Ok(u32::from_le_bytes(buf))
     }
 
     /// Get the system temperature in Celsius
     pub fn get_system_temp(&self) -> rusb::Result<f32> {
         let mut buf = [0u8; 4];
-        self.handler
-            .read_control(cnst::REQ_GET_STATUS, &mut buf, cnst::STATUS_SYS_TEMP, 0)?;
+        self.handler.read_control(
+            cnst::REQ_GET_STATUS,
+            &mut buf,
+            cnst::STATUS_SYS_TEMP,
+            VENDOR_INTERFACE_INDEX,
+        )?;
         Ok(i32::from_le_bytes(buf) as f32 / 100.)
     }
 
@@ -193,29 +198,59 @@ impl DSPiClientConnected {
     /// Requires a fully populated FilterPacket
     pub fn set_eq_param(&self, packet: &FilterPacket) -> rusb::Result<()> {
         let data = packet.as_bytes();
-        // For SET requests, the channel/band are packed inside the payload,
-        // so wValue and wIndex are generally 0.
+        // DSPi expects the full EqParamPacket payload for SET; selector is unused.
         self.handler
-            .write_control(cnst::REQ_SET_EQ_PARAM, &data, 0, 0)?;
+            .write_control(cnst::REQ_SET_EQ_PARAM, &data, 0, VENDOR_INTERFACE_INDEX)?;
 
         Ok(())
     }
 
     /// Get an EQ filter parameter for a specific channel and band
     pub fn get_eq_param(&self, channel: u8, band: u8) -> rusb::Result<FilterPacket> {
-        let mut buf = [0u8; 16];
+        // DSPi GET returns one 4-byte scalar selected by:
+        // wValue = (channel << 8) | (band << 4) | param
+        // param: 0=type, 1=freq, 2=Q, 3=gain
+        fn get_eq_scalar(
+            handler: &UsbHandler,
+            channel: u8,
+            band: u8,
+            param: u8,
+        ) -> rusb::Result<[u8; 4]> {
+            let selector = ((channel as u16) << 8) | ((band as u16) << 4) | (param as u16);
+            let mut buf = [0u8; 4];
+            handler.read_control(
+                cnst::REQ_GET_EQ_PARAM,
+                &mut buf,
+                selector,
+                VENDOR_INTERFACE_INDEX,
+            )?;
+            Ok(buf)
+        }
 
-        // Request the specific channel and band using wValue and wIndex.
-        // (If the DSPi expects something different, you might need to combine them into wValue).
-        self.handler.read_control(
-            cnst::REQ_GET_EQ_PARAM,
-            &mut buf,
-            channel as u16,
-            band as u16,
-        )?;
+        let t = u32::from_le_bytes(get_eq_scalar(&self.handler, channel, band, 0)?);
+        let freq = f32::from_le_bytes(get_eq_scalar(&self.handler, channel, band, 1)?);
+        let q = f32::from_le_bytes(get_eq_scalar(&self.handler, channel, band, 2)?);
+        let gain_db = f32::from_le_bytes(get_eq_scalar(&self.handler, channel, band, 3)?);
 
-        // Parse the raw bytes back into the Rust struct
-        Ok(FilterPacket::from_bytes(&buf))
+        let filter_type = match (t & 0xFF) as u8 {
+            0 => super::models::FilterType::Flat,
+            1 => super::models::FilterType::Peak,
+            2 => super::models::FilterType::LowShelf,
+            3 => super::models::FilterType::HighShelf,
+            4 => super::models::FilterType::LowPass,
+            5 => super::models::FilterType::HighPass,
+            _ => super::models::FilterType::Unknown,
+        };
+
+        Ok(FilterPacket {
+            channel,
+            band,
+            filter_type,
+            reserved: 0,
+            freq,
+            q,
+            gain_db,
+        })
     }
 
     /// Set a routing crosspoint in the Matrix Mixer

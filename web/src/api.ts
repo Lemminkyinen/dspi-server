@@ -104,6 +104,10 @@ export type FilterPacket = {
   gain_db: number;
 };
 
+type SupportedBandsResponse = {
+  bands: number[];
+};
+
 export async function getEqBand(
   channel: number,
   band: number,
@@ -122,4 +126,10 @@ export async function setEqBand(packet: FilterPacket): Promise<void> {
       body: JSON.stringify(packet),
     }),
   );
+}
+
+export async function getSupportedEqBands(channel: number): Promise<number[]> {
+  const res = await expectOk(await fetch(`/eq/supported/${channel}`));
+  const payload = (await res.json()) as SupportedBandsResponse;
+  return payload.bands;
 }

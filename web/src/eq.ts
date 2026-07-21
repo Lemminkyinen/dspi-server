@@ -6,6 +6,7 @@ import {
   getChannelPreamp,
   getEqBand,
   getPreamp,
+  getSupportedEqBands,
   setChannelPreamp,
   setEqBand,
   setPreamp,
@@ -219,6 +220,7 @@ export function mountEqEditor(
   let sampleRate = 48000;
   let globalPreamp = 0;
   let channelPreamp = 0;
+  let activeBands = [...EQ_BANDS];
   let packets: FilterPacket[] = EQ_BANDS.map((band) =>
     defaultPacket(currentChannel, band)
   );
@@ -227,6 +229,67 @@ export function mountEqEditor(
   let preampNumber: HTMLInputElement;
   let preampSaveBtn: HTMLButtonElement;
   let chartReady = false;
+
+  const AUTOSAVE_DEBOUNCE_MS = 400;
+  const pendingBandSaves = new Map<number, ReturnType<typeof setTimeout>>();
+  let pendingPreampSave: ReturnType<typeof setTimeout> | undefined;
+
+  function scheduleBandSave(packet: FilterPacket) {
+    const existing = pendingBandSaves.get(packet.band);
+    if (existing) clearTimeout(existing);
+    pendingBandSaves.set(
+      packet.band,
+      setTimeout(() => void flushBandSave(packet.band), AUTOSAVE_DEBOUNCE_MS),
+    );
+  }
+
+  async function flushBandSave(band: number) {
+    const timer = pendingBandSaves.get(band);
+    if (timer) clearTimeout(timer);
+    pendingBandSaves.delete(band);
+
+    const packet = packets[band];
+    try {
+      await setEqBand(packet);
+      setStatus("EQ saved", "success");
+      setMessage(
+        `Saved band ${packet.band + 1} on channel ${packet.channel}.`,
+      );
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      setStatus("Save failed", "danger");
+      setMessage(text, true);
+    }
+  }
+
+  async function flushAllBandSaves() {
+    await Promise.all(
+      Array.from(pendingBandSaves.keys()).map((band) => flushBandSave(band)),
+    );
+  }
+
+  function schedulePreampSave(channel: number, v: number) {
+    if (pendingPreampSave) clearTimeout(pendingPreampSave);
+    pendingPreampSave = setTimeout(
+      () => void flushPreampSave(channel, v),
+      AUTOSAVE_DEBOUNCE_MS,
+    );
+  }
+
+  async function flushPreampSave(channel: number, v: number) {
+    if (pendingPreampSave) clearTimeout(pendingPreampSave);
+    pendingPreampSave = undefined;
+
+    try {
+      await setChannelPreamp(channel, v);
+      setStatus("Preamp saved", "success");
+      setMessage(`Saved preamp ${v.toFixed(1)} dB for channel ${channel}.`);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      setStatus("Save failed", "danger");
+      setMessage(text, true);
+    }
+  }
 
   function setStatus(
     text: string,
@@ -280,12 +343,14 @@ export function mountEqEditor(
     const packet = readRow(row);
     packets[packet.band] = packet;
     void renderChart();
+    scheduleBandSave(packet);
   }
 
   function renderRows() {
     rowsEl.innerHTML = "";
 
-    packets.forEach((packet, bandIndex) => {
+    activeBands.forEach((bandIndex) => {
+      const packet = packets[bandIndex];
       const row = document.createElement("div");
       row.className = "eq-table-row";
       row.dataset.band = String(bandIndex);
@@ -332,6 +397,11 @@ export function mountEqEditor(
       saveEl.addEventListener("click", async () => {
         try {
           const packet = readRow(row);
+          const pending = pendingBandSaves.get(packet.band);
+          if (pending) {
+            clearTimeout(pending);
+            pendingBandSaves.delete(packet.band);
+          }
           await setEqBand(packet);
           packets[packet.band] = packet;
           setStatus("EQ saved", "success");
@@ -452,9 +522,23 @@ export function mountEqEditor(
     setStatus("Loading EQ…");
     setMessage("Loading channel bands…");
 
-    packets = await Promise.all(
-      EQ_BANDS.map((band) => loadBand(channel, band)),
+    try {
+      const supported = await getSupportedEqBands(channel);
+      activeBands = supported.length > 0 ? supported : [...EQ_BANDS];
+    } catch (err) {
+      console.error("Failed to query supported EQ bands", err);
+      activeBands = [...EQ_BANDS];
+    }
+
+    const nextPackets = EQ_BANDS.map((band) => defaultPacket(channel, band));
+    const loadedBands = await Promise.all(
+      activeBands.map((band) => loadBand(channel, band)),
     );
+    loadedBands.forEach((packet) => {
+      nextPackets[packet.band] = packet;
+    });
+
+    packets = nextPackets;
 
     try {
       const res = await getChannelPreamp(channel);
@@ -472,7 +556,7 @@ export function mountEqEditor(
     await renderChart();
 
     setStatus("EQ ready", "success");
-    setMessage(`Loaded channel ${channel}.`);
+    setMessage(`Loaded channel ${channel} (${activeBands.length} bands).`);
   }
 
   EQ_CHANNEL_IDS.forEach((channel) => {
@@ -485,6 +569,10 @@ export function mountEqEditor(
   channelSelect.value = String(currentChannel);
 
   channelSelect.addEventListener("change", async () => {
+    await flushAllBandSaves();
+    if (pendingPreampSave) {
+      await flushPreampSave(currentChannel, Number(preampNumber.value));
+    }
     currentChannel = Number(channelSelect.value);
     await loadChannel(currentChannel);
   });
@@ -525,12 +613,17 @@ export function mountEqEditor(
       const v = Number(preampNumber.value);
       if (!Number.isNaN(v)) {
         updatePreampUi(v);
+        schedulePreampSave(currentChannel, v);
       }
     });
 
     preampSaveBtn.addEventListener("click", async () => {
       try {
         const v = Number(preampNumber.value);
+        if (pendingPreampSave) {
+          clearTimeout(pendingPreampSave);
+          pendingPreampSave = undefined;
+        }
         await setChannelPreamp(currentChannel, v);
         setStatus("Preamp saved", "success");
         setMessage(
@@ -598,9 +691,10 @@ export async function exportCurrentSettings(): Promise<EqSettings> {
   const channels: EqSettings["channels"] = await Promise.all(
     EQ_CHANNEL_IDS.map(async (id) => {
       const preamp = await getChannelPreamp(id);
+      const supportedBands = await getSupportedEqBands(id);
       const bands: EqSettings["channels"][0]["bands"] = {};
       await Promise.all(
-        EQ_BANDS.map(async (band) => {
+        supportedBands.map(async (band) => {
           const packet = await getEqBand(id, band);
           bands[band] = {
             type: packet.filter_type,
