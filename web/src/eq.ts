@@ -219,9 +219,7 @@ export function mountEqEditor(
   let sampleRate = 48000;
   let globalPreamp = 0;
   let channelPreamp = 0;
-  let packets: FilterPacket[] = EQ_BANDS.map((band) =>
-    defaultPacket(currentChannel, band)
-  );
+  let allPackets: Record<number, FilterPacket[]> = {};
 
   const preampRow = document.querySelector("#eq-preamp-row") as HTMLElement;
   let preampNumber: HTMLInputElement;
@@ -277,12 +275,17 @@ export function mountEqEditor(
 
   function updatePacketFromRow(row: HTMLElement) {
     const packet = readRow(row);
-    packets[packet.band] = packet;
+    if (!allPackets[currentChannel]) {
+      allPackets[currentChannel] = EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
+    }
+    allPackets[currentChannel][packet.band] = packet;
     void renderChart();
   }
 
   function renderRows() {
     rowsEl.innerHTML = "";
+
+    const packets = allPackets[currentChannel] || EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
 
     packets.forEach((packet, bandIndex) => {
       const row = document.createElement("div");
@@ -328,6 +331,7 @@ export function mountEqEditor(
   async function renderChart() {
     const freqs = logSpace(20, Math.min(sampleRate / 2, 22000), 320);
 
+    const packets = allPackets[currentChannel] || EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
     const eqOnly = freqs.map((f) =>
       packets.reduce(
         (acc, packet) => acc + biquadMagnitudeDb(packet, f, sampleRate),
@@ -423,16 +427,20 @@ export function mountEqEditor(
     }
   }
 
-  async function loadChannel(channel: number) {
+  async function loadAllChannels() {
     setStatus("Loading EQ…");
-    setMessage("Loading channel bands…");
+    setMessage("Loading all channels…");
 
-    packets = await Promise.all(
-      EQ_BANDS.map((band) => loadBand(channel, band)),
+    await Promise.all(
+      EQ_CHANNEL_IDS.map(async (channel) => {
+        allPackets[channel] = await Promise.all(
+          EQ_BANDS.map((band) => loadBand(channel, band)),
+        );
+      }),
     );
 
     try {
-      const res = await getChannelPreamp(channel);
+      const res = await getChannelPreamp(currentChannel);
       channelPreamp = res.value;
       initPreampRow();
       updatePreampUi(res.value);
@@ -447,7 +455,7 @@ export function mountEqEditor(
     await renderChart();
 
     setStatus("EQ ready", "success");
-    setMessage(`Loaded channel ${channel}.`);
+    setMessage(`Loaded all channels.`);
   }
 
   EQ_CHANNEL_IDS.forEach((channel) => {
@@ -461,7 +469,9 @@ export function mountEqEditor(
 
   channelSelect.addEventListener("change", async () => {
     currentChannel = Number(channelSelect.value);
-    await loadChannel(currentChannel);
+    await loadAllChannels();
+    renderRows();
+    await renderChart();
   });
 
   function updatePreampUi(v: number) {
@@ -506,7 +516,7 @@ export function mountEqEditor(
 
       await Promise.all([
         setChannelPreamp(currentChannel, channelPreamp),
-        ...packets.map((packet) => setEqBand(packet)),
+        ...(allPackets[currentChannel] || []).map((packet) => setEqBand(packet)),
       ]);
 
       setStatus("All saved", "success");
@@ -545,7 +555,7 @@ export function mountEqEditor(
       }
     },
     async refresh() {
-      await loadChannel(currentChannel);
+      await loadAllChannels();
     },
   };
 }
