@@ -94,14 +94,14 @@ impl DSPiManager {
 
         if guard.is_none() {
             *guard = Some(DSPiClient::new().connect()?);
-            println!("DSPi connected");
+            tracing::info!("DSPi connected");
         }
 
         let client = guard.as_ref().expect("connection was just established");
         match op(client) {
             Err(err) if is_disconnect_error(err) => {
                 *guard = None;
-                println!("DSPi disconnected: {err}");
+                tracing::info!("DSPi disconnected: {err}");
                 Err(err)
             }
             result => result,
