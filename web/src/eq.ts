@@ -225,7 +225,6 @@ export function mountEqEditor(
 
   const preampRow = document.querySelector("#eq-preamp-row") as HTMLElement;
   let preampNumber: HTMLInputElement;
-  let preampSaveBtn: HTMLButtonElement;
   let chartReady = false;
 
   function setStatus(
@@ -306,9 +305,6 @@ export function mountEqEditor(
         <div class="eq-cell">
           <input data-role="q" type="number" min="0.1" max="20" step="0.01" value="${packet.q}" />
         </div>
-        <div class="eq-cell">
-          <button data-role="save" class="btn btn-primary eq-save-btn" type="button">Save</button>
-        </div>
       `;
 
       const freqEl = row.querySelector(
@@ -321,29 +317,8 @@ export function mountEqEditor(
         '[data-role="gain"]',
       ) as HTMLInputElement;
       const qEl = row.querySelector('[data-role="q"]') as HTMLInputElement;
-      const saveEl = row.querySelector(
-        '[data-role="save"]',
-      ) as HTMLButtonElement;
-
       [freqEl, typeEl, gainEl, qEl].forEach((el) => {
         el.addEventListener("input", () => updatePacketFromRow(row));
-      });
-
-      saveEl.addEventListener("click", async () => {
-        try {
-          const packet = readRow(row);
-          await setEqBand(packet);
-          packets[packet.band] = packet;
-          setStatus("EQ saved", "success");
-          setMessage(
-            `Saved band ${packet.band + 1} on channel ${packet.channel}.`,
-          );
-          await renderChart();
-        } catch (err) {
-          const text = err instanceof Error ? err.message : String(err);
-          setStatus("Save failed", "danger");
-          setMessage(text, true);
-        }
       });
 
       rowsEl.appendChild(row);
@@ -508,43 +483,40 @@ export function mountEqEditor(
       <div class="eq-cell">
         <input id="eq-preamp-number" type="number" min="-24" max="12" step="0.5" value="${channelPreamp}" />
       </div>
-      <div class="eq-cell" style="visibility: hidden">Empty</div>
-      <div class="eq-cell">
-        <button id="eq-preamp-save" class="btn btn-primary eq-save-btn" type="button">Save</button>
-      </div>
     `;
 
     preampNumber = preampRow.querySelector(
       "#eq-preamp-number",
     ) as HTMLInputElement;
-    preampSaveBtn = preampRow.querySelector(
-      "#eq-preamp-save",
-    ) as HTMLButtonElement;
-
     preampNumber.addEventListener("input", () => {
       const v = Number(preampNumber.value);
       if (!Number.isNaN(v)) {
         updatePreampUi(v);
       }
     });
-
-    preampSaveBtn.addEventListener("click", async () => {
-      try {
-        const v = Number(preampNumber.value);
-        await setChannelPreamp(currentChannel, v);
-        setStatus("Preamp saved", "success");
-        setMessage(
-          `Saved preamp ${v.toFixed(1)} dB for channel ${currentChannel}.`,
-        );
-      } catch (err) {
-        const text = err instanceof Error ? err.message : String(err);
-        setStatus("Save failed", "danger");
-        setMessage(text, true);
-      }
-    });
   }
 
   initPreampRow();
+
+  const saveAllBtn = document.querySelector("#eq-save-all-btn") as HTMLButtonElement;
+  saveAllBtn.addEventListener("click", async () => {
+    try {
+      setStatus("Saving all...");
+      setMessage("Saving all bands and preamp...");
+
+      await Promise.all([
+        setChannelPreamp(currentChannel, channelPreamp),
+        ...packets.map((packet) => setEqBand(packet)),
+      ]);
+
+      setStatus("All saved", "success");
+      setMessage(`Saved all bands and preamp for channel ${currentChannel}.`);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      setStatus("Save failed", "danger");
+      setMessage(text, true);
+    }
+  });
 
   globalThis.addEventListener("themechange", () => {
     void renderChart();

@@ -496,6 +496,12 @@ pre {
   margin-bottom: 18px;
 }
 
+.eq-save-all-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 18px;
+}
+
 .eq-table-wrap {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -517,7 +523,7 @@ pre {
 
 .eq-table-row {
   display: grid;
-  grid-template-columns: 90px 120px minmax(160px, 1.2fr) 120px 100px 120px;
+  grid-template-columns: 90px 120px minmax(160px, 1.2fr) 120px 100px;
   gap: 10px;
   align-items: center;
   padding: 10px 12px;
