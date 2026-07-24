@@ -15,7 +15,7 @@ pub enum FilterType {
 }
 
 impl FilterType {
-    fn from_u8(v: u8) -> Self {
+    pub fn from_u8(v: u8) -> Self {
         match v {
             0 => Self::Flat,
             1 => Self::Peak,
@@ -31,7 +31,7 @@ impl FilterType {
 /// Filter Packet (16 bytes)
 /// Used for REQ_SET_EQ_PARAM and REQ_GET_EQ_PARAM
 #[repr(C, packed)]
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct FilterPacket {
     /// RP2350: 0-10, RP2040: 0-6
     pub channel: u8,
@@ -49,6 +49,8 @@ impl FilterPacket {
     /// Safely serializes the struct into a 16-byte array for USB OUT requests
     pub fn as_bytes(&self) -> [u8; 16] {
         let mut buf = [0u8; 16];
+        // The device expects the full struct in the payload, but uses
+        // wValue/wIndex for routing.
         buf[0] = self.channel;
         buf[1] = self.band;
         buf[2] = self.filter_type as u8;
@@ -57,19 +59,6 @@ impl FilterPacket {
         buf[8..12].copy_from_slice(&self.q.to_le_bytes());
         buf[12..16].copy_from_slice(&self.gain_db.to_le_bytes());
         buf
-    }
-
-    /// Safely deserializes a 16-byte array from USB IN requests into the struct
-    pub fn from_bytes(buf: &[u8; 16]) -> Self {
-        Self {
-            channel: buf[0],
-            band: buf[1],
-            filter_type: FilterType::from_u8(buf[2]),
-            reserved: buf[3],
-            freq: f32::from_le_bytes(buf[4..8].try_into().unwrap()),
-            q: f32::from_le_bytes(buf[8..12].try_into().unwrap()),
-            gain_db: f32::from_le_bytes(buf[12..16].try_into().unwrap()),
-        }
     }
 }
 

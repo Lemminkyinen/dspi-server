@@ -1,7 +1,7 @@
 use crate::device::models::MatrixRoutePacket;
 
 use super::constants as cnst;
-use super::models::FilterPacket;
+use super::models::{FilterPacket, FilterType};
 use rusb::{Context, DeviceHandle, Direction, Recipient, RequestType, UsbContext, request_type};
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -193,29 +193,39 @@ impl DSPiClientConnected {
     /// Requires a fully populated FilterPacket
     pub fn set_eq_param(&self, packet: &FilterPacket) -> rusb::Result<()> {
         let data = packet.as_bytes();
-        // For SET requests, the channel/band are packed inside the payload,
-        // so wValue and wIndex are generally 0.
         self.handler
             .write_control(cnst::REQ_SET_EQ_PARAM, &data, 0, 0)?;
 
         Ok(())
     }
 
+    /// Helper to read a single 4-byte scalar EQ parameter from the device
+    fn read_eq_scalar(&self, channel: u8, band: u8, param: u8) -> rusb::Result<[u8; 4]> {
+        let mut buf = [0u8; 4];
+        // wValue: bits[15:8]=channel, bits[7:3]=band, bits[2:0]=param
+        let w_value = ((channel as u16) << 8) | ((band as u16) << 4) | (param as u16 & 0x0F);
+
+        self.handler
+            .read_control(cnst::REQ_GET_EQ_PARAM, &mut buf, w_value, 0)?;
+        Ok(buf)
+    }
+
     /// Get an EQ filter parameter for a specific channel and band
     pub fn get_eq_param(&self, channel: u8, band: u8) -> rusb::Result<FilterPacket> {
-        let mut buf = [0u8; 16];
+        let type_bytes = self.read_eq_scalar(channel, band, 0)?;
+        let freq_bytes = self.read_eq_scalar(channel, band, 1)?;
+        let q_bytes = self.read_eq_scalar(channel, band, 2)?;
+        let gain_bytes = self.read_eq_scalar(channel, band, 3)?;
 
-        // Request the specific channel and band using wValue and wIndex.
-        // (If the DSPi expects something different, you might need to combine them into wValue).
-        self.handler.read_control(
-            cnst::REQ_GET_EQ_PARAM,
-            &mut buf,
-            channel as u16,
-            band as u16,
-        )?;
-
-        // Parse the raw bytes back into the Rust struct
-        Ok(FilterPacket::from_bytes(&buf))
+        Ok(FilterPacket {
+            channel,
+            band,
+            filter_type: FilterType::from_u8(type_bytes[0]),
+            reserved: 0,
+            freq: f32::from_le_bytes(freq_bytes),
+            q: f32::from_le_bytes(q_bytes),
+            gain_db: f32::from_le_bytes(gain_bytes),
+        })
     }
 
     /// Set a routing crosspoint in the Matrix Mixer
@@ -338,7 +348,8 @@ impl DSPiClientConnected {
     /// # Errors
     ///
     /// Returns a `rusb::Error` if the transfer fails for a reason other
-    /// than the device dropping off the bus.
+    /// than the d
+    /// evice dropping off the bus.
     pub fn enter_bootloader(&self) -> rusb::Result<()> {
         let mut buf = [0u8; 1];
         match self
@@ -359,7 +370,9 @@ mod tests {
     #[test]
     fn test_usb() {
         let client = DSPiClient::new();
-        let client = client.connect().unwrap();
+        let client = client
+            .connect()
+            .expect("Device should be connected for integration tests");
 
         let volume = client.get_master_volume().unwrap();
         println!("{volume}");
@@ -385,5 +398,70 @@ mod tests {
         client.set_preamp_ch(0, -0.).unwrap();
         let preamp_ch0 = client.get_preamp_ch(0).unwrap();
         println!("{preamp_ch0}");
+    }
+
+    #[test]
+    fn test_eq_save_load() {
+        let client = DSPiClient::new();
+        let client = client
+            .connect()
+            .expect("Device should be connected for integration tests");
+
+        for channel in 0..=10 {
+            for band in 0..=9 {
+                let test_packet = crate::device::models::FilterPacket {
+                    channel,
+                    band,
+                    filter_type: crate::device::models::FilterType::Peak,
+                    reserved: 0,
+                    freq: 1000.0,
+                    q: 0.707,
+                    gain_db: 6.0,
+                };
+
+                client
+                    .set_eq_param(&test_packet)
+                    .expect("Failed to set EQ param");
+
+                let retrieved = client
+                    .get_eq_param(channel, band)
+                    .expect("Failed to get EQ param");
+
+                assert_eq!(test_packet, retrieved);
+            }
+        }
+    }
+
+    #[test]
+    fn test_channel_0_all_bands() {
+        let client = DSPiClient::new();
+        let client = client
+            .connect()
+            .expect("Device should be connected for integration tests");
+        for channel in 0..=1 {
+            for band in 0..=9 {
+                let test_packet = crate::device::models::FilterPacket {
+                    channel,
+                    band,
+                    filter_type: crate::device::models::FilterType::Peak,
+                    reserved: 0,
+                    freq: 500. + channel as f32 + band as f32,
+                    q: 1.1,
+                    gain_db: -20. + channel as f32 + band as f32,
+                };
+
+                client
+                    .set_eq_param(&test_packet)
+                    .expect("Failed to set EQ param");
+
+                let retrieved = client
+                    .get_eq_param(channel, band)
+                    .expect("Failed to get EQ param");
+
+                println!("Band {band}: Set       {:?}", test_packet);
+                println!("Band {band}: Retrieved {:?}", retrieved);
+            }
+            println!()
+        }
     }
 }
