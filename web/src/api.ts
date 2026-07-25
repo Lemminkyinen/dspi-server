@@ -123,3 +123,24 @@ export async function setEqBand(packet: FilterPacket): Promise<void> {
     }),
   );
 }
+
+export async function getAllEq(): Promise<FilterPacket[]> {
+  const res = await expectOk(await fetch("/eq/all"));
+  return (await res.json()) as FilterPacket[];
+}
+
+export async function setAllEq(
+  params: FilterPacket[],
+  preamps: Record<number, number>,
+): Promise<FilterPacket[]> {
+  const res = await expectOk(
+    await fetch("/eq/all", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ params, preamps }),
+    }),
+  );
+  return (await res.json()) as FilterPacket[];
+}

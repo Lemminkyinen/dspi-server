@@ -3,9 +3,11 @@
 import {
   FilterPacket,
   FilterType,
+  getAllEq,
   getChannelPreamp,
   getEqBand,
   getPreamp,
+  setAllEq,
   setChannelPreamp,
   setEqBand,
   setPreamp,
@@ -477,22 +479,36 @@ export function mountEqEditor(
     setStatus("Loading EQ…");
     setMessage("Loading all channels…");
 
-    await Promise.all(
-      EQ_CHANNEL_IDS.map(async (channel) => {
-        const packets = await Promise.all(
-          EQ_BANDS.map((band) => loadBand(channel, band)),
-        );
-        allPackets[channel] = packets;
+    try {
+      const allPacketsList = await getAllEq();
+      
+      // Initialize structures
+      EQ_CHANNEL_IDS.forEach(channel => {
+        allPackets[channel] = [];
+        activeBands[channel] = new Set();
+      });
 
-        const active = new Set<number>();
-        packets.forEach((packet, bandIndex) => {
+      // Group packets by channel
+      allPacketsList.forEach(packet => {
+        if (allPackets[packet.channel]) {
+          allPackets[packet.channel].push(packet);
           if (packet.filter_type !== "Flat") {
-            active.add(bandIndex);
+            activeBands[packet.channel].add(packet.band);
           }
-        });
-        activeBands[channel] = active;
-      }),
-    );
+        }
+      });
+      
+      // Sort by band to maintain order
+      EQ_CHANNEL_IDS.forEach(channel => {
+        allPackets[channel]?.sort((a, b) => a.band - b.band);
+      });
+
+    } catch (err) {
+      console.error("Failed to load all EQ settings", err);
+      setStatus("Load failed", "danger");
+      setMessage("Could not load EQ settings", true);
+      return;
+    }
 
     try {
       const res = await getChannelPreamp(currentChannel);
@@ -571,13 +587,18 @@ export function mountEqEditor(
 
       const active = activeBands[currentChannel] || new Set();
       const packetsToSave = (allPackets[currentChannel] || [])
-        .filter((_, i) => active.has(i))
-        .map(packet => setEqBand(packet));
+        .filter((_, i) => active.has(i));
 
-      await Promise.all([
-        setChannelPreamp(currentChannel, channelPreamp),
-        ...packetsToSave,
-      ]);
+      const preamps = { [currentChannel]: channelPreamp };
+
+      const updatedPackets = await setAllEq(packetsToSave, preamps);
+      
+      // Sync local state with the returned updated packets
+      // since setAllEq returns the full state
+      const updatedChannelPackets = updatedPackets.filter(p => p.channel === currentChannel);
+      if (updatedChannelPackets.length > 0) {
+        allPackets[currentChannel] = updatedChannelPackets;
+      }
 
       setStatus("All saved", "success");
       setMessage(`Saved all bands and preamp for channel ${currentChannel}.`);
