@@ -347,6 +347,25 @@ input[type="range"] {
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
 }
 
+.btn-delete-band {
+  background: transparent;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: 160ms ease;
+}
+
+.btn-delete-band:hover {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+  transform: scale(1.1);
+}
+
 .btn-danger:hover {
   background: color-mix(in srgb, var(--danger) 20%, var(--surface));
 }
@@ -499,6 +518,7 @@ pre {
 .eq-save-all-wrap {
   display: flex;
   justify-content: flex-end;
+  gap: 12px;
   margin-bottom: 18px;
 }
 
@@ -523,7 +543,7 @@ pre {
 
 .eq-table-row {
   display: grid;
-  grid-template-columns: 90px 120px minmax(160px, 1.2fr) 120px 100px;
+  grid-template-columns: 90px 120px minmax(160px, 1.2fr) 120px 100px 40px;
   gap: 10px;
   align-items: center;
   padding: 10px 12px;

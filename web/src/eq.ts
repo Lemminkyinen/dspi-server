@@ -219,7 +219,8 @@ export function mountEqEditor(
   let sampleRate = 48000;
   let globalPreamp = 0;
   let channelPreamp = 0;
-  let allPackets: Record<number, FilterPacket[]> = {};
+  const allPackets: Record<number, FilterPacket[]> = {};
+  const activeBands: Record<number, Set<number>> = {};
 
   const preampRow = document.querySelector("#eq-preamp-row") as HTMLElement;
   let preampNumber: HTMLInputElement;
@@ -275,10 +276,29 @@ export function mountEqEditor(
 
   function updatePacketFromRow(row: HTMLElement) {
     const packet = readRow(row);
+    const bandIndex = packet.band;
+
     if (!allPackets[currentChannel]) {
       allPackets[currentChannel] = EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
     }
-    allPackets[currentChannel][packet.band] = packet;
+
+    const oldPacket = allPackets[currentChannel][bandIndex];
+    allPackets[currentChannel][bandIndex] = packet;
+
+    if (!activeBands[currentChannel]) {
+      activeBands[currentChannel] = new Set();
+    }
+
+    const typeChanged = oldPacket.filter_type !== packet.filter_type;
+    if (typeChanged) {
+      if (packet.filter_type !== "Flat") {
+        activeBands[currentChannel].add(bandIndex);
+      } else {
+        activeBands[currentChannel].delete(bandIndex);
+      }
+      renderRows();
+    }
+
     void renderChart();
   }
 
@@ -286,8 +306,11 @@ export function mountEqEditor(
     rowsEl.innerHTML = "";
 
     const packets = allPackets[currentChannel] || EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
+    const active = activeBands[currentChannel] || new Set();
 
     packets.forEach((packet, bandIndex) => {
+      if (!active.has(bandIndex)) return;
+
       const row = document.createElement("div");
       row.className = "eq-table-row";
       row.dataset.band = String(bandIndex);
@@ -308,6 +331,9 @@ export function mountEqEditor(
         <div class="eq-cell">
           <input data-role="q" type="number" min="0.1" max="20" step="0.01" value="${packet.q}" />
         </div>
+        <div class="eq-cell">
+          <button class="btn-delete-band" title="Delete Band" aria-label="Delete Band">✕</button>
+        </div>
       `;
 
       const freqEl = row.querySelector(
@@ -322,6 +348,26 @@ export function mountEqEditor(
       const qEl = row.querySelector('[data-role="q"]') as HTMLInputElement;
       [freqEl, typeEl, gainEl, qEl].forEach((el) => {
         el.addEventListener("input", () => updatePacketFromRow(row));
+      });
+
+      const deleteBtn = row.querySelector(".btn-delete-band") as HTMLButtonElement;
+      deleteBtn.addEventListener("click", async () => {
+        active.delete(bandIndex);
+        
+        if (!allPackets[currentChannel]) {
+          allPackets[currentChannel] = EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
+        }
+        const packet = defaultPacket(currentChannel, bandIndex);
+        allPackets[currentChannel][bandIndex] = packet;
+        
+        try {
+          await setEqBand(packet);
+        } catch (err) {
+          console.error("Failed to reset band to flat", err);
+        }
+        
+        renderRows();
+        void renderChart();
       });
 
       rowsEl.appendChild(row);
@@ -433,9 +479,18 @@ export function mountEqEditor(
 
     await Promise.all(
       EQ_CHANNEL_IDS.map(async (channel) => {
-        allPackets[channel] = await Promise.all(
+        const packets = await Promise.all(
           EQ_BANDS.map((band) => loadBand(channel, band)),
         );
+        allPackets[channel] = packets;
+
+        const active = new Set<number>();
+        packets.forEach((packet, bandIndex) => {
+          if (packet.filter_type !== "Flat") {
+            active.add(bandIndex);
+          }
+        });
+        activeBands[channel] = active;
       }),
     );
 
@@ -514,9 +569,14 @@ export function mountEqEditor(
       setStatus("Saving all...");
       setMessage("Saving all bands and preamp...");
 
+      const active = activeBands[currentChannel] || new Set();
+      const packetsToSave = (allPackets[currentChannel] || [])
+        .filter((_, i) => active.has(i))
+        .map(packet => setEqBand(packet));
+
       await Promise.all([
         setChannelPreamp(currentChannel, channelPreamp),
-        ...(allPackets[currentChannel] || []).map((packet) => setEqBand(packet)),
+        ...packetsToSave,
       ]);
 
       setStatus("All saved", "success");
@@ -526,6 +586,29 @@ export function mountEqEditor(
       setStatus("Save failed", "danger");
       setMessage(text, true);
     }
+  });
+
+  const addBandBtn = document.querySelector("#eq-add-band-btn") as HTMLButtonElement;
+  addBandBtn.addEventListener("click", () => {
+    if (!activeBands[currentChannel]) {
+      activeBands[currentChannel] = new Set();
+    }
+
+    const nextBand = EQ_BANDS.find((b) => !activeBands[currentChannel].has(b));
+    if (nextBand === undefined) {
+      setMessage("Maximum number of bands reached", true);
+      return;
+    }
+
+    const packet = defaultPacket(currentChannel, nextBand);
+    if (!allPackets[currentChannel]) {
+      allPackets[currentChannel] = EQ_BANDS.map((_, i) => defaultPacket(currentChannel, i));
+    }
+    allPackets[currentChannel][nextBand] = packet;
+    activeBands[currentChannel].add(nextBand);
+
+    renderRows();
+    void renderChart();
   });
 
   globalThis.addEventListener("themechange", () => {
