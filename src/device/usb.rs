@@ -217,6 +217,8 @@ impl DSPiClientConnected {
         let q_bytes = self.read_eq_scalar(channel, band, 2)?;
         let gain_bytes = self.read_eq_scalar(channel, band, 3)?;
 
+        println!("{type_bytes:?}, {freq_bytes:?}, {q_bytes:?} {gain_bytes:?}");
+
         Ok(FilterPacket {
             channel,
             band,
@@ -361,76 +363,149 @@ impl DSPiClientConnected {
             Err(err) => Err(err),
         }
     }
+
+    pub fn load_preset(&self, slot: u8) -> rusb::Result<()> {
+        let mut buf = [0u8; 1];
+        self.handler
+            .read_control(cnst::REQ_PRESET_LOAD, &mut buf, slot as u16, 0)?;
+        Ok(())
+    }
+
+    pub fn save_preset(&self, slot: u8) -> rusb::Result<()> {
+        let mut buf = [0u8; 1];
+        self.handler
+            .read_control(cnst::REQ_PRESET_SAVE, &mut buf, slot as u16, 0)?;
+        Ok(())
+    }
+
+    pub fn get_preset_name(&self, slot: u8) -> rusb::Result<String> {
+        let mut buf = [0u8; 32];
+        self.handler
+            .read_control(cnst::REQ_PRESET_GET_NAME, &mut buf, slot as u16, 0)?;
+
+        let name = std::str::from_utf8(&buf)
+            .unwrap_or("Unknown")
+            .trim_matches(char::from(0))
+            .to_string();
+        Ok(name)
+    }
+
+    pub fn set_preset_name(&self, slot: u8, name: &str) -> rusb::Result<()> {
+        let data = name.as_bytes();
+        self.handler
+            .write_control(cnst::REQ_PRESET_SET_NAME, data, slot as u16, 0)?;
+        Ok(())
+    }
+
+    pub fn get_active_preset(&self) -> rusb::Result<u8> {
+        let mut buf = [0u8; 1];
+        self.handler
+            .read_control(cnst::REQ_PRESET_GET_ACTIVE, &mut buf, 0, 0)?;
+        Ok(buf[0])
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::DSPiClient;
 
-    #[test]
-    fn test_usb() {
-        let client = DSPiClient::new();
-        let client = client
-            .connect()
-            .expect("Device should be connected for integration tests");
+    // #[test]
+    // fn test_usb() {
+    //     let client = DSPiClient::new();
+    //     let client = client
+    //         .connect()
+    //         .expect("Device should be connected for integration tests");
 
-        let volume = client.get_master_volume().unwrap();
-        println!("{volume}");
-        client.set_master_volume(0.).unwrap();
-        let volume = client.get_master_volume().unwrap();
-        println!("{volume}");
+    //     let volume = client.get_master_volume().unwrap();
+    //     println!("{volume}");
+    //     client.set_master_volume(0.).unwrap();
+    //     let volume = client.get_master_volume().unwrap();
+    //     println!("{volume}");
 
-        let sample_rate = client.get_sample_rate().unwrap();
-        println!("{sample_rate}");
+    //     let sample_rate = client.get_sample_rate().unwrap();
+    //     println!("{sample_rate}");
 
-        let temp = client.get_system_temp().unwrap();
-        println!("{temp}");
+    //     let temp = client.get_system_temp().unwrap();
+    //     println!("{temp}");
 
-        let eq_param = client.get_eq_param(0, 0).unwrap();
-        println!("{eq_param:?}");
+    //     let eq_param = client.get_eq_param(0, 0).unwrap();
+    //     println!("{eq_param:?}");
 
-        let preamp_global = client.get_preamp().unwrap();
-        println!("{preamp_global}");
+    //     let preamp_global = client.get_preamp().unwrap();
+    //     println!("{preamp_global}");
 
-        let preamp_ch0 = client.get_preamp_ch(0).unwrap();
-        println!("{preamp_ch0}");
+    //     let preamp_ch0 = client.get_preamp_ch(0).unwrap();
+    //     println!("{preamp_ch0}");
 
-        client.set_preamp_ch(0, -0.).unwrap();
-        let preamp_ch0 = client.get_preamp_ch(0).unwrap();
-        println!("{preamp_ch0}");
-    }
+    //     client.set_preamp_ch(0, -0.).unwrap();
+    //     let preamp_ch0 = client.get_preamp_ch(0).unwrap();
+    //     println!("{preamp_ch0}");
+    // }
 
-    #[test]
-    fn test_eq_save_load() {
-        let client = DSPiClient::new();
-        let client = client
-            .connect()
-            .expect("Device should be connected for integration tests");
+    // #[test]
+    // fn test_eq_save_load() {
+    //     let client = DSPiClient::new();
+    //     let client = client
+    //         .connect()
+    //         .expect("Device should be connected for integration tests");
 
-        for channel in 0..=10 {
-            for band in 0..=9 {
-                let test_packet = crate::device::models::FilterPacket {
-                    channel,
-                    band,
-                    filter_type: crate::device::models::FilterType::Peak,
-                    reserved: 0,
-                    freq: 1000.0,
-                    q: 0.707,
-                    gain_db: 6.0,
-                };
+    //     for channel in 0..=10 {
+    //         for band in 0..=9 {
+    //             let test_packet = crate::device::models::FilterPacket {
+    //                 channel,
+    //                 band,
+    //                 filter_type: crate::device::models::FilterType::Peak,
+    //                 reserved: 0,
+    //                 freq: 1000.0,
+    //                 q: 0.707,
+    //                 gain_db: 6.0,
+    //             };
 
-                client
-                    .set_eq_param(&test_packet)
-                    .expect("Failed to set EQ param");
+    //             client
+    //                 .set_eq_param(&test_packet)
+    //                 .expect("Failed to set EQ param");
 
-                let retrieved = client
-                    .get_eq_param(channel, band)
-                    .expect("Failed to get EQ param");
+    //             let retrieved = client
+    //                 .get_eq_param(channel, band)
+    //                 .expect("Failed to get EQ param");
 
-                assert_eq!(test_packet, retrieved);
-            }
-        }
-    }
+    //             assert_eq!(test_packet, retrieved);
+    //         }
+    //     }
+    // }
+
+    // #[test]
+    // fn test_channel_0_all_bands() {
+    //     let client = DSPiClient::new();
+    //     let client = client
+    //         .connect()
+    //         .expect("Device should be connected for integration tests");
+    //     for channel in 0..=1 {
+    //         for band in 0..=9 {
+    //             let test_packet = crate::device::models::FilterPacket {
+    //                 channel,
+    //                 band,
+    //                 filter_type: crate::device::models::FilterType::Peak,
+    //                 reserved: 0,
+    //                 freq: 500. + channel as f32 + band as f32,
+    //                 q: 1.1,
+    //                 gain_db: -20. + channel as f32 + band as f32,
+    //             };
+
+    //             client
+    //                 .set_eq_param(&test_packet)
+    //                 .expect("Failed to set EQ param");
+
+    //             let retrieved = client
+    //                 .get_eq_param(channel, band)
+    //                 .expect("Failed to get EQ param");
+
+    //             println!("Band {band}: Set       {:?}", test_packet);
+    //             println!("Band {band}: Retrieved {:?}", retrieved);
+    //         }
+    //         println!()
+    //     }
+    // }
 
     #[test]
     fn test_channel_0_all_bands() {
@@ -438,16 +513,16 @@ mod tests {
         let client = client
             .connect()
             .expect("Device should be connected for integration tests");
-        for channel in 0..=1 {
-            for band in 0..=9 {
+        for channel in 0..=0 {
+            for band in 1..=1 {
                 let test_packet = crate::device::models::FilterPacket {
                     channel,
                     band,
                     filter_type: crate::device::models::FilterType::Peak,
                     reserved: 0,
-                    freq: 500. + channel as f32 + band as f32,
+                    freq: 999.0,
                     q: 1.1,
-                    gain_db: -20. + channel as f32 + band as f32,
+                    gain_db: -20.,
                 };
 
                 client

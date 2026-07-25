@@ -140,6 +140,46 @@ export async function getAllEq(
   return (await res.json()) as FilterPacket[];
 }
 
+export type PresetInfo = {
+  slot: number;
+  name: string;
+  active: boolean;
+};
+
+export async function getPresets(): Promise<PresetInfo[]> {
+  const res = await expectOk(await fetch("/presets"));
+  const data = (await res.json()) as { presets: PresetInfo[] };
+  return data.presets;
+}
+
+export async function loadPreset(slot: number): Promise<void> {
+  await expectOk(
+    await fetch(`/presets/load/${slot}`, {
+      method: "POST",
+    }),
+  );
+}
+
+export async function savePreset(slot: number): Promise<void> {
+  await expectOk(
+    await fetch(`/presets/save/${slot}`, {
+      method: "POST",
+    }),
+  );
+}
+
+export async function setPresetName(slot: number, name: string): Promise<void> {
+  await expectOk(
+    await fetch(`/presets/name/${slot}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name }),
+    }),
+  );
+}
+
 export async function setAllEq(
   params: FilterPacket[],
   preamps: Record<number, number>,

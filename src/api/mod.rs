@@ -1,6 +1,7 @@
 pub mod cache;
 mod eq;
 mod matrix;
+mod presets;
 mod system;
 mod volume;
 
@@ -19,6 +20,7 @@ pub fn router() -> Router<crate::AppState> {
     Router::new()
         .merge(volume::router())
         .merge(eq::router())
+        .merge(presets::router())
         .merge(system::router())
         .merge(matrix::router())
 }

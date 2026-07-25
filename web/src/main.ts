@@ -8,6 +8,10 @@ import {
   getStatus,
   setMasterVolume,
   setPreamp,
+  getPresets,
+  loadPreset,
+  savePreset,
+  setPresetName,
 } from "./api.ts";
 import {
   deserializeSettings,
@@ -83,6 +87,9 @@ const chartEl = document.querySelector("#gain-chart") as HTMLElement;
 const bootloaderBtn = document.querySelector(
   "#enter-bootloader-btn",
 ) as HTMLButtonElement;
+
+const presetSelect = document.querySelector("#preset-select") as HTMLSelectElement;
+const presetAddBtn = document.querySelector("#preset-add-btn") as HTMLButtonElement;
 const bootloaderMessage = document.querySelector(
   "#bootloader-message",
 ) as HTMLElement;
@@ -302,6 +309,60 @@ async function loadStatus(): Promise<boolean> {
   return true;
 }
 
+async function updatePresetList() {
+  try {
+    const presets = await getPresets();
+    presetSelect.innerHTML = '<option value="-1">-- Select Preset --</option>';
+    
+    presets.forEach(p => {
+      const opt = document.createElement("option");
+      opt.value = String(p.slot);
+      opt.textContent = `${p.slot}: ${p.name}`;
+      if (p.active) opt.selected = true;
+      presetSelect.appendChild(opt);
+    });
+  } catch (err) {
+    console.error("Failed to load presets", err);
+  }
+}
+
+async function handlePresetLoad() {
+  const slot = parseInt(presetSelect.value);
+  if (slot === -1) return;
+
+  try {
+    await loadPreset(slot);
+    await refreshAll();
+    await updatePresetList();
+  } catch (err) {
+    alert(`Failed to load preset: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handlePresetSave() {
+  const slot = parseInt(presetSelect.value);
+  if (slot === -1) {
+    alert("Please select a preset slot first");
+    return;
+  }
+
+  const name = prompt("Enter preset name:");
+  if (name === null) return;
+  if (name === "") {
+    alert("Name cannot be empty");
+    return;
+  }
+
+  try {
+    await setPresetName(slot, name);
+    await savePreset(slot);
+    await updatePresetList();
+    alert("Preset saved successfully!");
+  } catch (err) {
+    alert(`Failed to save preset: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function loadGlobalPreamp() {
   const res = await getPreamp();
   setGlobalUi(res.value);
@@ -423,6 +484,9 @@ masterNumber.addEventListener("input", syncMasterFromNumber);
 refreshBtn.addEventListener("click", refreshAll);
 themeToggle.addEventListener("click", toggleTheme);
 
+presetSelect.addEventListener("change", handlePresetLoad);
+presetAddBtn.addEventListener("click", handlePresetSave);
+
 const exportBtn = document.querySelector("#eq-export-btn") as HTMLButtonElement;
 const importBtn = document.querySelector("#eq-import-btn") as HTMLButtonElement;
 const importFile = document.querySelector(
@@ -473,6 +537,7 @@ importFile?.addEventListener("change", async (e) => {
 
 setTheme("dark");
 refreshAll();
+await updatePresetList();
 
 // Auto-update status (temperature, connection state, etc.) every 5 seconds
 setInterval(async () => {
