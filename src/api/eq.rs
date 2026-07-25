@@ -1,7 +1,7 @@
 use crate::device::models::FilterPacket;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
 };
@@ -15,6 +15,11 @@ struct BoolResponse {
 #[derive(Deserialize)]
 struct SetBypassRequest {
     enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct BypassQuery {
+    bypass: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -34,7 +39,14 @@ pub fn router() -> Router<crate::AppState> {
 async fn get_eq_param(
     State(state): State<crate::AppState>,
     Path((channel, band)): Path<(u8, u8)>,
+    Query(query): Query<BypassQuery>,
 ) -> Result<Json<FilterPacket>, StatusCode> {
+    if !query.bypass.unwrap_or(false) {
+        if let Some(packet) = state.eq_cache.get_filter(channel, band) {
+            return Ok(Json(packet));
+        }
+    }
+
     let packet = state
         .dspi
         .with_client(|c| c.get_eq_param(channel, band))
@@ -52,17 +64,21 @@ async fn set_eq_param(
         .with_client(|c| c.set_eq_param(&packet))
         .await
         .map_err(super::usb_error_status)?;
+
+    state.eq_cache.set_filter(packet);
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_all_eq(
     State(state): State<crate::AppState>,
+    Query(query): Query<BypassQuery>,
 ) -> Result<Json<Vec<FilterPacket>>, StatusCode> {
+    if !query.bypass.unwrap_or(false) {
+        return Ok(Json(state.eq_cache.get_all_filters()));
+    }
+
     let mut all_params = Vec::new();
 
-    // We try a reasonable range of channels and bands.
-    // RP2350 supports 0-10 channels, RP2040 supports 0-6.
-    // Bands are 0-9.
     for channel in 0..=10 {
         for band in 0..=9 {
             let res = state
@@ -93,6 +109,8 @@ async fn set_all_eq(
             .with_client(|c| c.set_eq_param(packet))
             .await
             .map_err(super::usb_error_status)?;
+
+        state.eq_cache.set_filter(*packet);
     }
 
     for (channel, gain) in payload.preamps {
@@ -101,9 +119,17 @@ async fn set_all_eq(
             .with_client(move |c| c.set_preamp_ch(channel, gain))
             .await
             .map_err(super::usb_error_status)?;
+
+        state.eq_cache.set_preamp(channel, gain);
     }
 
-    get_all_eq(State(state)).await
+    get_all_eq(
+        State(state),
+        Query(BypassQuery {
+            bypass: Some(false),
+        }),
+    )
+    .await
 }
 
 async fn get_bypass(

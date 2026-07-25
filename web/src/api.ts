@@ -107,8 +107,13 @@ export type FilterPacket = {
 export async function getEqBand(
   channel: number,
   band: number,
+  bypassCache: boolean = false,
 ): Promise<FilterPacket> {
-  const res = await expectOk(await fetch(`/eq/${channel}/${band}`));
+  const url = new URL(`/eq/${channel}/${band}`, window.location.origin);
+  if (bypassCache) {
+    url.searchParams.append("bypass", "true");
+  }
+  const res = await expectOk(await fetch(url.toString()));
   return (await res.json()) as FilterPacket;
 }
 
@@ -124,8 +129,14 @@ export async function setEqBand(packet: FilterPacket): Promise<void> {
   );
 }
 
-export async function getAllEq(): Promise<FilterPacket[]> {
-  const res = await expectOk(await fetch("/eq/all"));
+export async function getAllEq(
+  bypassCache: boolean = false,
+): Promise<FilterPacket[]> {
+  const url = new URL(`/eq/all`, window.location.origin);
+  if (bypassCache) {
+    url.searchParams.append("bypass", "true");
+  }
+  const res = await expectOk(await fetch(url.toString()));
   return (await res.json()) as FilterPacket[];
 }
 

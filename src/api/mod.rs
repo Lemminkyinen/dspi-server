@@ -1,3 +1,4 @@
+pub mod cache;
 mod eq;
 mod matrix;
 mod system;

@@ -10,6 +10,7 @@ use tower_http::trace::TraceLayer;
 #[derive(Clone)]
 pub struct AppState {
     pub dspi: Arc<device::usb::DSPiManager>,
+    pub eq_cache: Arc<api::cache::EqCache>,
 }
 
 #[tokio::main]
@@ -27,16 +28,32 @@ async fn main() {
 
     // Probe the device periodically so it reconnects after being plugged
     // back in even when no HTTP requests are coming in.
-    let probe = dspi.clone();
+    let eq_cache = Arc::new(api::cache::EqCache::new());
+    let state = AppState {
+        dspi: dspi.clone(),
+        eq_cache: eq_cache.clone(),
+    };
+
+    let probe_dspi = dspi.clone();
+    let probe_cache = eq_cache.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(2));
+        let mut was_connected = probe_dspi.check_connection().await;
+
+        if was_connected {
+            let _ = probe_cache.populate(probe_dspi.clone()).await;
+        }
+
         loop {
             interval.tick().await;
-            probe.check_connection().await;
+            let is_connected = probe_dspi.check_connection().await;
+            if is_connected && !was_connected {
+                tracing::info!("DSPi connected, populating cache...");
+                let _ = probe_cache.populate(probe_dspi.clone()).await;
+            }
+            was_connected = is_connected;
         }
     });
-
-    let state = AppState { dspi };
 
     let app = Router::new()
         .merge(api::router())

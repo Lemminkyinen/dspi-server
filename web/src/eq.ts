@@ -221,6 +221,7 @@ export function mountEqEditor(
   let sampleRate = 48000;
   let globalPreamp = 0;
   let channelPreamp = 0;
+  let bypassCache = false;
   const allPackets: Record<number, FilterPacket[]> = {};
   const activeBands: Record<number, Set<number>> = {};
 
@@ -464,7 +465,7 @@ export function mountEqEditor(
     band: number,
   ): Promise<FilterPacket> {
     try {
-      const loaded = await getEqBand(channel, band);
+      const loaded = await getEqBand(channel, band, bypassCache);
       return {
         ...loaded,
         channel,
@@ -480,7 +481,7 @@ export function mountEqEditor(
     setMessage("Loading all channels…");
 
     try {
-      const allPacketsList = await getAllEq();
+      const allPacketsList = await getAllEq(bypassCache);
       
       // Initialize structures
       EQ_CHANNEL_IDS.forEach(channel => {
@@ -543,6 +544,13 @@ export function mountEqEditor(
     await loadAllChannels();
     renderRows();
     await renderChart();
+  });
+
+  const bypassBtn = document.querySelector("#eq-bypass-cache-btn") as HTMLButtonElement;
+  bypassBtn.addEventListener("click", () => {
+    bypassCache = !bypassCache;
+    bypassBtn.textContent = `Bypass Cache: ${bypassCache ? "On" : "Off"}`;
+    void loadAllChannels();
   });
 
   function updatePreampUi(v: number) {
